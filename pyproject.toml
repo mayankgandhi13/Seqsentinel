@@ -1,0 +1,52 @@
+[project]
+name = "seqsentinel"
+version = "0.1.0"
+description = "Detect silent scientific errors in bioinformatics analyses (code + data + LLM), with a planted-bug benchmark."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "pydantic>=2.7",
+    "numpy>=1.26",
+    "pandas>=2.1",
+]
+
+[project.optional-dependencies]
+llm = ["anthropic>=0.70"]
+# Needed only to *execute* benchmark analyses (consequence check). Detection never runs user code.
+bench = ["pydeseq2>=0.5"]
+
+[project.scripts]
+seqsentinel = "seqsentinel.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10", "pandas-stubs"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/seqsentinel"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+# Analysis templates are emitted as source text; their long lines are intentional.
+"src/seqsentinel/bench/templates.py" = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: executes pydeseq2 analyses (needs the 'bench' extra)"]
+addopts = "-m 'not slow'"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+ignore_missing_imports = true

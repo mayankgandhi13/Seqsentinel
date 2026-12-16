@@ -1,0 +1,103 @@
+# 1. Prior work, the gap, and how to narrow the project
+
+Searched December 2026. **Verification level is marked for every item.** "Read" means I read
+the paper/README text myself; "summary" means I only saw a search-engine summary and have
+not checked the primary source — verify before citing.
+
+## 1.1 Closest prior work (direct competitors)
+
+| Work | What it does | Overlap with SeqSentinel | Verified |
+|---|---|---|---|
+| **BioSciReview-Bench** (Qiu, REALM @ EMNLP 2026; github.com/qchiujunhao/BioSciReview-Bench) | 200 synthetic snippets = 100 correct/buggy pairs, Python+R, 5 domains (incl. bulk RNA-seq DE, scRNA-seq, variant calling, statistical genomics), 6 silent-bug categories: B1 normalization/transform, B2 wrong test, B3 missing/incorrect MTC, B4 sample mismatch/label swap/merge error, B5 train/test leakage, B6 filtering/QC thresholds. Evaluates Codex and Claude Code reviewers. Detection F1 0.94–0.99; localization (±3 lines) F1 0.92–0.98; full diagnosis (detect+line+category) F1 0.74–0.89. | **Very high for the "plain LLM review of code" baseline.** It largely answers "can frontier agents spot code-visible silent bugs?" — yes, near-saturated. | Read (paper PDF) |
+| **biowarden** (github.com/BrianP2002/biowarden, v0.0.1, Apache-2.0) | Pre-run, rule-based guard on *CLI tool calls* by agents (PATH shims + MCP server). 108 rules across alignment, quantification, variants, intervals/liftover, single-cell (scanpy/anndata), etc.; T1 rules read the input files (e.g. BED read as 1-based, Phred+64, log matrix treated as counts, strandedness). Benchmark: 105 task families with clean/faulted twins; reports silent-wrong-answer rate of 3 agents dropping from 38–73% to 1–15% with the guard (pre-registered). | **High for layers 1–2 in CLI pipelines**, including data-state checks. Different unit (tool call, not analysis), different metric (agent outcome, not detector P/R), no LLM reasoning over the stated goal. | Read (README); results are self-reported |
+| **RBioBench** (arXiv 2612.02482) | 296 Bioconductor/Pharmaverse R generation tasks with hidden reference outputs; separates interface errors from silent errors. Agents with execution feedback reach ≤82.4% pass, yet ~25% of their error-free runs give wrong outputs. | Motivation evidence (silent errors are common in agent-written R). A verifier against references, not a detector of error *types*. | Read (abstract) |
+
+## 1.2 Agent benchmarks and agent systems (context, not competitors)
+
+* **BixBench** (arXiv 2503.00096): 53 analysis scenarios, 296 open-answer questions; frontier
+  agents ~21% accuracy in the open-answer setting. *Summary.*
+* **LAB-Bench**, **BioCoder**: multiple-choice biology skills and bioinformatics code
+  generation; neither measures detection of silent analysis errors. *Summary (known to me; not re-checked).*
+* **BioAgent Bench** (arXiv 2601.21800): includes corrupted-input / decoy-file robustness
+  tests (do agents halt on bad inputs?). Closest to our "data-visible" angle among agent
+  benchmarks. *Summary — read this paper in full before writing related work.*
+* "Evaluating Agentic Bioinformatics through Function, Evidence, and Validation"
+  (arXiv 2607.27556), "Silent Failures in Agent–Tool Interaction: an audit of ToolUniverse"
+  (arXiv 2609.26836), GenoMAS (arXiv 2507.21035), DISCERN (arXiv 2609.33357; has a
+  batch-confounding task). *Summary only.*
+* I did not search BioDiscoveryAgent specifically; do not cite it from this document.
+
+## 1.3 Adjacent: reproducibility and static analysis of scientific code
+
+* Samuel & Mietchen, *GigaScience* 2024 (doi 10.1093/gigascience/giad113): 27,271 notebooks
+  from PubMed Central-linked repos; of re-run Python notebooks, 1,203 ran without error and
+  879 reproduced original results. Measures *executability/reproducibility*, not validity. *Summary.*
+* Yang, Brower-Sinning, Lewis, Kästner, ASE 2022: static data-flow analysis for ML
+  data leakage in notebooks; leakage flagged in ~30% of >100k notebooks. NBLyzer (Microsoft)
+  is a related notebook static-analysis framework. **This is the methodological template
+  for our provenance analysis and for the stretch "audit real notebooks" study.** *Summary.*
+* Data-side detectors that already exist and should be reused or cited rather than
+  reinvented: genome-build prediction for track files (Kanduri et al., *Genome Biology* 2017),
+  `check_build` (Rust, VCF vs hg19/hg38 references), Crosscheck (LD-based sample-swap
+  detection), proMODMatcher (multi-omics sample matching), and widely used tools I did not
+  re-check here (RSeQC `infer_experiment` / `how_are_we_stranded_here` for strandedness,
+  scDblFinder/Scrublet for doublets, SoupX/CellBender for ambient RNA). *Summary / prior knowledge.*
+
+## 1.4 Honest assessment
+
+1. **"An LLM reviews analysis code for silent errors" is no longer novel**, and on
+   code-visible bugs it is near ceiling (BioSciReview-Bench). Your hypothesis "the hybrid
+   clearly beats a plain LLM" will *not* hold for code-visible types; expect a tie. Keep that
+   comparison as a sanity check, not as the headline.
+2. **"Rules that read input files to catch silent errors" is partly done** for CLI pipelines
+   (biowarden). Snakemake/Nextflow parsing would put you head-to-head with it at its own
+   level, where it already has 108 rules. Drop workflow parsing from the MVP.
+3. **What is still open** (and what our first slice already starts to show):
+   * **Data-visible and code-data errors in whole analyses.** The code is textbook-correct;
+     the evidence lives only in the data (normalized counts, swapped samples,
+     confounded batch, wrong build), or in a mismatch between the code's assumptions and the
+     data. BioSciReview gives agents code snippets only; biowarden checks tool calls, not
+     scripts/notebooks.
+   * **Consequence-verified planted bugs.** No benchmark we found executes each buggy
+     analysis next to its clean twin and records whether the bug is silent *and* how much
+     it changes the conclusions. Our slice shows why this matters: some textbook "errors"
+     barely change results (see §1.5).
+   * **Realistic prevalence and hard negatives.** BioSciReview is 50% buggy and tells the
+     reviewer the six categories; precision at realistic prevalence, on code that *looks*
+     suspicious but is correct, is unmeasured.
+   * **A controlled comparison of information access** (code only → code + data → code +
+     data + checks as tools), holding prompt and model fixed. This isolates *why* a system
+     succeeds.
+   * **Goal-vs-design mismatches** (flipped contrast, ignored pairing) — the one place where
+     an LLM reading prose against code has a structural advantage over rules.
+
+## 1.5 Evidence from our first slice that sharpens the claims
+
+From `results/slice_v0_rules.md` (simulated bulk DE, 80 cases, 20 controls):
+
+* Rules alone reach precision = recall = 1.0 on `missing_multiple_testing` and
+  `normalized_input_to_count_model`, on both the dev template and the held-out template.
+  **These two types are too easy as currently injected**; they cannot show LLM value.
+* Feeding rounded CPM or rounded median-of-ratios counts to pydeseq2 changed the
+  significant-gene set very little (median Jaccard vs clean 0.95 and 0.98). At this
+  simulated depth (~0.3M reads/sample, far below real 20–30M) the "error" is close to
+  harmless. My *unverified prediction* is that at realistic depth, CPM rounding shrinks
+  counts ~20–30× and hurts power — this must be measured, not assumed. **Ground truth has to
+  include consequence, or the benchmark rewards flagging harmless deviations.**
+* Swapping one pair of samples across conditions is catastrophic at n=3–8 per group
+  (recall of true DE genes 0.64 → ~0.08), and sex-concordant swaps are caught only by a weak
+  correlation heuristic that also alarms on 20–30% of clean controls. No amount of code
+  reading can find this; it needs data (and ideally genotypes).
+
+## 1.6 Recommended narrowing
+
+> **SeqSentinel: detecting *data-visible* silent errors in genomics analyses, evaluated on a
+> consequence-verified planted-bug benchmark.**
+
+* Unit: a script or notebook plus its input files (not CLI tool calls, not workflow DAGs).
+* Headline comparison: code-only LLM vs data-aware rules vs data-aware LLM agent, stratified
+  by **where the evidence lives** (code / data / both), on consequential bugs, at realistic
+  prevalence with hard negatives.
+* Position against BioSciReview-Bench (code-visible, snippet-level) and biowarden
+  (CLI-level guard) explicitly; reuse their category names where they overlap so results
+  are comparable.
