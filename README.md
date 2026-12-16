@@ -9,6 +9,10 @@ silent and to measure how much it changes the results.
 
 Status: research prototype (v0.1). First end-to-end slice: bulk RNA-seq DE, 3 error types.
 See `docs/` for the literature review, scope and design, and `results/` for numbers.
+**Start with the figures in [`docs/figures/`](docs/figures/README.md)**: a mind map, a flow
+diagram of how it works, and plots of the first benchmark run.
+
+![How SeqSentinel works](docs/figures/02_how_it_works.png)
 
 ## Install
 
