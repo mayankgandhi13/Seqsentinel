@@ -64,6 +64,32 @@ def test_rules_end_to_end(small_bench: Path, tmp_path: Path) -> None:
     assert by["normalized_input_to_count_model"].fp == 0
     assert by["identifier_corruption"].recall == 1.0
     assert by["identifier_corruption"].fp == 0
+    # design: pairing omission is caught by data+code rules; flipped contrasts need prose
+    assert board.by_variant_recall["design_mismatches_stated_goal:drop_donor_term"] == 1.0
+    assert board.by_variant_recall["design_mismatches_stated_goal:swap_levels"] == 0.0
+    assert by["design_mismatches_stated_goal"].fp == 0
+    assert board.by_variant_recall["batch_confounded_or_unmodeled:confounded"] == 1.0
+    assert by["batch_confounded_or_unmodeled"].fp == 0
+    assert board.control_false_alarm_rate == 0.0
+
+
+def test_flipped_contrast_never_shows_in_the_code_token(small_bench: Path) -> None:
+    """The flipped case must not be detectable from the contrast token alone."""
+    import re
+
+    tokens: dict[str, set[tuple[str, str]]] = {"clean": set(), "flipped": set()}
+    for cid, lab in load_labels(small_bench).items():
+        if lab.is_control:
+            kind = "clean"
+        elif lab.injected[0].injector == "flipped_contrast":
+            kind = "flipped"
+        else:
+            continue
+        code = next((small_bench / "cases" / cid).glob("*.py")).read_text()
+        m = re.search(r'contrast=\["condition", "(\w)", "(\w)"\]', code)
+        assert m is not None
+        tokens[kind].add((m.group(1), m.group(2)))
+    assert tokens["clean"] == tokens["flipped"] == {("A", "B"), ("B", "A")}
 
 
 def test_date_conversion_changes_only_names(small_bench: Path) -> None:
@@ -168,4 +194,8 @@ def test_execution_measures_effects(tmp_path: Path) -> None:
     assert clean.n_significant_unrecognized_ids == 0  # type: ignore[union-attr]
     dates = eff["gene_date_conversion"]
     assert dates.n_significant == clean.n_significant  # type: ignore[union-attr]
+    # flipped contrast: the same genes, every fold change with the opposite sign
+    flip = eff["flipped_contrast"]
+    assert flip.jaccard_vs_clean == 1.0  # type: ignore[union-attr]
+    assert flip.lfc_sign_agreement_vs_clean == 0.0  # type: ignore[union-attr]
     json.dumps([lab.model_dump() for lab in labels])

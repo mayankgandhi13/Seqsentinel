@@ -24,7 +24,7 @@ from seqsentinel.bench.execute import effect_of, run_analysis
 from seqsentinel.bench.injectors import INJECTORS, CaseContext
 from seqsentinel.bench.simulate import DatasetSpec, SimulatedDataset, median_of_ratios_normalize
 from seqsentinel.bench.simulate import simulate as simulate_dataset
-from seqsentinel.bench.templates import TEMPLATES, Template, render
+from seqsentinel.bench.templates import TEMPLATES, Template, render, render_readme
 from seqsentinel.models import CaseLabel
 
 
@@ -43,6 +43,15 @@ def default_specs(n_per_template: int = 10, seed: int = 0) -> list[DatasetSpec]:
                 tags.append("hard_negative:equal_library_sizes")
             if heatmap:
                 tags.append("hard_negative:normalized_file_for_heatmap")
+            # deterministic (no RNG draws), so seeds of the other knobs stay as in v1
+            paired = i % 5 in (0, 4)
+            treated = "A" if i % 5 in (0, 3) else "B"
+            depth = (1.0, 4.0, 8.0)[i % 3]  # ~5M, ~20M, ~40M reads on a 20k-gene transcriptome
+            if paired:
+                tags.append("paired")
+            if treated == "A":
+                tags.append("hard_negative:treated_label_is_A")
+            tags.append(f"depth_scale:{depth:g}")
             specs.append(
                 DatasetSpec(
                     dataset_id=f"{tname}{i:02d}",
@@ -53,6 +62,9 @@ def default_specs(n_per_template: int = 10, seed: int = 0) -> list[DatasetSpec]:
                     sf_sdlog=0.03 if equal_lib else 0.35,
                     single_sex=single_sex,
                     heatmap_file=heatmap,
+                    depth_scale=depth,
+                    paired=paired,
+                    treated_label=treated,
                     tags=tuple(tags),
                 )
             )
@@ -61,8 +73,14 @@ def default_specs(n_per_template: int = 10, seed: int = 0) -> list[DatasetSpec]:
 
 def materialize_clean(root: Path, t: Template, ds: SimulatedDataset) -> None:
     root.mkdir(parents=True, exist_ok=True)
-    (root / t.code_file).write_text(render(t, ds.spec.heatmap_file))
-    (root / "README.md").write_text(t.readme)
+    sp = ds.spec
+    control = "A" if sp.treated_label == "B" else "B"
+    (root / t.code_file).write_text(
+        render(t, sp.heatmap_file, paired=sp.paired, treated=sp.treated_label, control=control)
+    )
+    (root / "README.md").write_text(
+        render_readme(t, paired=sp.paired, treated=sp.treated_label, control=control)
+    )
     counts = ds.counts if t.counts_orientation == "genes_x_samples" else ds.counts.T
     cp = root / t.counts_file
     cp.parent.mkdir(parents=True, exist_ok=True)
@@ -165,12 +183,10 @@ def attach_effects(out_dir: Path, labels: list[CaseLabel]) -> None:
         truth, universe = set(tj["de_genes"]), set(tj["genes"])
         code_file = TEMPLATES[labs[0].template].code_file
         clean = next(lab for lab in labs if lab.is_control)
-        ok, clean_sig, err = run_analysis(out_dir / "cases" / clean.case_id, code_file)
-        clean.effect = effect_of(ok, clean_sig, err, None, truth, universe)
+        clean_run = run_analysis(out_dir / "cases" / clean.case_id, code_file)
+        clean.effect = effect_of(clean_run, None, truth, universe)
         for lab in labs:
             if lab is clean:
                 continue
-            ok, sig, err = run_analysis(out_dir / "cases" / lab.case_id, code_file)
-            lab.effect = effect_of(
-                ok, sig, err, clean_sig if clean.effect.ran_ok else None, truth, universe
-            )
+            run = run_analysis(out_dir / "cases" / lab.case_id, code_file)
+            lab.effect = effect_of(run, clean_run if clean_run.ok else None, truth, universe)

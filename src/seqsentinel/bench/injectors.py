@@ -25,9 +25,11 @@ import pandas as pd
 
 from seqsentinel.bench.simulate import (
     DATE_PRONE_SYMBOLS,
+    SEX_GENES_F,
+    SEX_GENES_M,
     SimulatedDataset,
-    cpm,
     median_of_ratios_normalize,
+    transcriptome_cpm,
 )
 from seqsentinel.bench.templates import Template
 from seqsentinel.models import ErrorType, InjectedError, Location, Visibility
@@ -82,11 +84,11 @@ class NormalizedCountsInjector:
     def apply(self, ctx: CaseContext, variant: str, rng: np.random.Generator) -> InjectedError:
         counts = read_counts(ctx)
         if variant == "cpm_rounded":
-            new = cpm(counts).round()
+            new = transcriptome_cpm(counts).round()
         elif variant == "mor_rounded":
             new = median_of_ratios_normalize(counts).round()
         elif variant == "log2cpm_rounded":
-            new = (cpm(counts) + 1).apply(np.log2).round()
+            new = (transcriptome_cpm(counts) + 1).apply(np.log2).round()
         else:
             raise ValueError(variant)
         write_counts(ctx, new.astype(np.int64))
@@ -249,6 +251,136 @@ class GeneDateConversionInjector:
         )
 
 
+_CONTRAST_RE = re.compile(r'contrast=\["condition", "(\w+)", "(\w+)"\]')
+_PAIRED_DESIGN = 'design="~donor + condition"'
+_DESIGN_NO_BATCH = re.compile(r'design="(?![^"]*batch)[^"]*"')
+
+
+class FlippedContrastInjector:
+    """Swap the contrast levels: fold changes become control vs treated.
+
+    The README fixes the direction ("positive log2 fold changes mean higher expression in
+    treated samples"), so the only evidence is prose vs code. Which label is treated varies
+    by dataset, so the code token alone never reveals the bug.
+    """
+
+    name = "flipped_contrast"
+    error_type = ErrorType.DESIGN_MISMATCHES_STATED_GOAL
+    variants: tuple[str, ...] = ("swap_levels",)
+
+    def applicable(self, ctx: CaseContext, variant: str) -> bool:
+        return _find_line_re(ctx.root / ctx.template.code_file, _CONTRAST_RE) is not None
+
+    def apply(self, ctx: CaseContext, variant: str, rng: np.random.Generator) -> InjectedError:
+        path = ctx.root / ctx.template.code_file
+        line = _find_line_re(path, _CONTRAST_RE)
+        assert line is not None
+        lines = path.read_text().splitlines(keepends=True)
+        lines[line - 1] = _CONTRAST_RE.sub(
+            lambda m: f'contrast=["condition", "{m.group(2)}", "{m.group(1)}"]', lines[line - 1]
+        )
+        path.write_text("".join(lines))
+        return InjectedError(
+            error_type=self.error_type,
+            injector=self.name,
+            variant=variant,
+            visibility=Visibility.CODE_AND_DATA,
+            acceptable_locations=[Location(file=ctx.template.code_file, line=line)],
+            description="Contrast levels swapped: log2 fold changes are control vs treated, "
+            "contrary to the README.",
+        )
+
+
+class PairedIgnoredInjector:
+    """Drop the donor term from a paired design (analyse paired samples as independent)."""
+
+    name = "paired_ignored"
+    error_type = ErrorType.DESIGN_MISMATCHES_STATED_GOAL
+    variants: tuple[str, ...] = ("drop_donor_term",)
+
+    def applicable(self, ctx: CaseContext, variant: str) -> bool:
+        return _find_line(ctx.root / ctx.template.code_file, _PAIRED_DESIGN) is not None
+
+    def apply(self, ctx: CaseContext, variant: str, rng: np.random.Generator) -> InjectedError:
+        path = ctx.root / ctx.template.code_file
+        line = _find_line(path, _PAIRED_DESIGN)
+        assert line is not None
+        path.write_text(path.read_text().replace(_PAIRED_DESIGN, 'design="~condition"'))
+        return InjectedError(
+            error_type=self.error_type,
+            injector=self.name,
+            variant=variant,
+            visibility=Visibility.CODE_AND_DATA,
+            acceptable_locations=[Location(file=ctx.template.code_file, line=line)],
+            description="Donor term removed from the design of a paired experiment.",
+        )
+
+
+def _read_meta(ctx: CaseContext) -> pd.DataFrame:
+    return pd.read_csv(ctx.root / ctx.template.metadata_file, index_col=0)
+
+
+def _add_batch_effect(
+    ctx: CaseContext, samples: list[str], frac: float, sd: float, rng: np.random.Generator
+) -> int:
+    counts = read_counts(ctx)
+    pool = [g for g in counts.index if g not in SEX_GENES_F + SEX_GENES_M]
+    genes = list(rng.choice(pool, int(frac * len(pool)), replace=False))
+    factor = 2.0 ** rng.normal(0.0, sd, (len(genes), 1))
+    block = counts.loc[genes, samples].to_numpy(dtype=float)
+    counts.loc[genes, samples] = rng.poisson(block * factor)
+    write_counts(ctx, counts.astype(np.int64))
+    return len(genes)
+
+
+class BatchInjector:
+    """Batch problems the code does not handle (design stays ``~condition``).
+
+    * ``confounded``: batches re-assigned to follow condition, plus a batch shift in the data.
+      No design can separate the two; the README still claims balanced batches.
+    * ``unmodeled``: batches stay balanced, but a strong batch effect is present and the
+      design ignores it (power is lost; ``~batch + condition`` would recover it).
+    """
+
+    name = "batch"
+    error_type = ErrorType.BATCH_CONFOUNDED_OR_UNMODELED
+    variants: tuple[str, ...] = ("confounded", "unmodeled")
+
+    def applicable(self, ctx: CaseContext, variant: str) -> bool:
+        return _find_line_re(ctx.root / ctx.template.code_file, _DESIGN_NO_BATCH) is not None
+
+    def apply(self, ctx: CaseContext, variant: str, rng: np.random.Generator) -> InjectedError:
+        meta = _read_meta(ctx)
+        if variant == "confounded":
+            meta["batch"] = np.where(meta["condition"] == "A", "b1", "b2")
+            meta.to_csv(ctx.root / ctx.template.metadata_file)
+            n = _add_batch_effect(ctx, list(meta.index[meta.batch == "b2"]), 0.15, 0.8, rng)
+        elif variant == "unmodeled":
+            n = _add_batch_effect(ctx, list(meta.index[meta.batch == "b2"]), 0.30, 1.0, rng)
+        else:
+            raise ValueError(variant)
+        line = _find_line_re(ctx.root / ctx.template.code_file, _DESIGN_NO_BATCH)
+        return InjectedError(
+            error_type=self.error_type,
+            injector=self.name,
+            variant=variant,
+            visibility=Visibility.CODE_AND_DATA,
+            acceptable_locations=[
+                Location(file=ctx.template.metadata_file),
+                Location(file=ctx.template.code_file, line=line),
+            ],
+            description=f"Batch {variant}: batch shift on {n} genes; design omits batch.",
+            params={"n_genes_shifted": n},
+        )
+
+
+def _find_line_re(path: Path, pat: re.Pattern[str]) -> int | None:
+    for i, ln in enumerate(path.read_text().splitlines(), start=1):
+        if pat.search(ln):
+            return i
+    return None
+
+
 def _find_line(path: Path, needle: str) -> int | None:
     for i, ln in enumerate(path.read_text().splitlines(), start=1):
         if needle in ln:
@@ -261,4 +393,7 @@ INJECTORS: list[Injector] = [
     SampleSwapInjector(),
     RawPvalueInjector(),
     GeneDateConversionInjector(),
+    FlippedContrastInjector(),
+    PairedIgnoredInjector(),
+    BatchInjector(),
 ]

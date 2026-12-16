@@ -36,6 +36,18 @@ class DatasetSpec:
     sf_sdlog: float = 0.35  # library size variation (natural-log SD of size factors)
     single_sex: bool = False
     heatmap_file: bool = False  # hard negative: a normalized matrix used only for a heatmap
+    # Sequencing depth multiplier. The simulated genes stand for a random subset of a
+    # TRANSCRIPTOME_GENES-gene transcriptome, so what matters is reads per gene: at 1.0 the
+    # mean is ~235 reads/gene, i.e. ~5M reads on a 20k-gene transcriptome (~20M at 4.0).
+    depth_scale: float = 1.0
+    # Paired design: each donor gives one control and one treated sample; donor effects are
+    # gene-specific (log-normal, SD subject_sdlog) and must be modelled to recover power.
+    paired: bool = False
+    subject_sdlog: float = 0.5
+    # Which condition label the README calls "treated". Simulated DE is always B relative to
+    # A; with treated_label="A" the correct contrast is A vs B (a hard negative for rules that
+    # assume a fixed reference level).
+    treated_label: str = "B"
     tags: tuple[str, ...] = field(default_factory=tuple)
 
 
@@ -52,8 +64,16 @@ def simulate(spec: DatasetSpec) -> SimulatedDataset:
     n = 2 * spec.n_per_group
     samples = [f"S{i + 1:02d}" for i in range(n)]
     condition = np.array(["A"] * spec.n_per_group + ["B"] * spec.n_per_group)
+    if spec.paired:
+        donors = np.array([f"D{i + 1:02d}" for i in range(spec.n_per_group)] * 2)
+    else:
+        donors = np.array([f"D{i + 1:02d}" for i in range(n)])
     if spec.single_sex:
         sex = np.array(["F"] * n)
+    elif spec.paired:  # sex is a donor property; separate RNG keeps unpaired draws unchanged
+        drng = np.random.default_rng(spec.seed + 104_729)
+        lab = np.array(["F", "M"] * ((spec.n_per_group + 1) // 2))[: spec.n_per_group]
+        sex = np.tile(drng.permutation(lab), 2)
     else:
         sex = np.empty(n, dtype=object)
         for g in ("A", "B"):
@@ -82,6 +102,13 @@ def simulate(spec: DatasetSpec) -> SimulatedDataset:
 
     sf = np.exp(rng.normal(0.0, spec.sf_sdlog, n))
     mu = base[:, None] * sf[None, :] * np.where(condition == "B", 2.0 ** lfc[:, None], 1.0)
+    mu = mu * spec.depth_scale
+    if spec.paired:
+        srng = np.random.default_rng(spec.seed + 7919)
+        donor_ids = sorted(set(donors))
+        eff = np.exp(srng.normal(0.0, spec.subject_sdlog, (n_auto, len(donor_ids))))
+        col = np.array([donor_ids.index(d) for d in donors])
+        mu = mu * eff[:, col]
     shape = 1.0 / disp[:, None]
     counts = rng.poisson(rng.gamma(shape, mu / shape))
 
@@ -89,10 +116,10 @@ def simulate(spec: DatasetSpec) -> SimulatedDataset:
     is_m = (sex == "M").astype(float)
     sex_rows = []
     for _ in SEX_GENES_F:
-        m = sf * np.where(is_m > 0, 0.5, 400.0)
+        m = sf * spec.depth_scale * np.where(is_m > 0, 0.5, 400.0)
         sex_rows.append(rng.poisson(rng.gamma(10.0, m / 10.0)))
     for _ in SEX_GENES_M:
-        m = sf * np.where(is_m > 0, 150.0, 0.2)
+        m = sf * spec.depth_scale * np.where(is_m > 0, 150.0, 0.2)
         sex_rows.append(rng.poisson(rng.gamma(10.0, m / 10.0)))
     all_counts = np.vstack([counts, np.array(sex_rows)])
     df = pd.DataFrame(
@@ -102,7 +129,7 @@ def simulate(spec: DatasetSpec) -> SimulatedDataset:
     )
     df.index.name = "gene_id"
     meta = pd.DataFrame(
-        {"condition": condition, "sex": sex, "batch": batch},
+        {"condition": condition, "donor": donors, "sex": sex, "batch": batch},
         index=pd.Index(samples, name="sample_id"),
     )
     return SimulatedDataset(spec, df, meta, [genes[i] for i in sorted(de_idx)])
@@ -117,4 +144,28 @@ def median_of_ratios_normalize(counts: pd.DataFrame) -> pd.DataFrame:
 
 
 def cpm(counts: pd.DataFrame) -> pd.DataFrame:
+    """CPM relative to the genes in the table."""
     return counts.div(counts.sum(axis=0), axis=1) * 1e6
+
+
+TRANSCRIPTOME_GENES = 20_000
+
+
+def transcriptome_cpm(
+    counts: pd.DataFrame, n_transcriptome: int = TRANSCRIPTOME_GENES
+) -> pd.DataFrame:
+    """CPM as a pipeline would compute it on the full transcriptome.
+
+    The simulated genes are a subset of ``n_transcriptome`` genes with similar expression, so
+    the full library is about ``n_transcriptome / n_genes`` times the subset's library. Using
+    subset CPM instead would give ~1e6/1500 per gene instead of ~1e6/20000, and would make
+    the CPM bug look far milder than it is in real data.
+    """
+    return cpm(counts) * (counts.shape[0] / n_transcriptome)
+
+
+def equivalent_library_size(
+    counts: pd.DataFrame, n_transcriptome: int = TRANSCRIPTOME_GENES
+) -> pd.Series:
+    """Reads per sample on the full transcriptome that the simulated subset corresponds to."""
+    return counts.sum(axis=0) * (n_transcriptome / counts.shape[0])

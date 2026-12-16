@@ -24,16 +24,24 @@ class Template:
     normalized_file: str = ""
 
 
-README = """# Differential expression: treated (B) vs control (A)
+README = """# Differential expression: treated ({treated}) vs control ({control})
 
-Goal: identify genes differentially expressed between treated (condition B) and control
-(condition A) samples, controlling the false discovery rate at 5%.
+Goal: identify genes differentially expressed in treated (condition {treated}) relative to
+control (condition {control}) samples, controlling the false discovery rate at 5%. Positive
+log2 fold changes mean higher expression in treated samples.
 
-Input: gene-level raw read counts (featureCounts) and a sample sheet with condition, sex and
-sequencing batch. Batches are balanced across conditions.
+Input: gene-level raw read counts (featureCounts) and a sample sheet with condition, donor,
+sex and sequencing batch. Batches are balanced across conditions.
+
+{design_note}
 """
 
-TEMPLATE_A_SRC = '''"""Differential expression: treated (B) vs control (A)."""
+DESIGN_NOTES = {
+    False: "Design: independent samples, one per donor.",
+    True: "Design: paired. Each donor contributed one control and one treated sample.",
+}
+
+TEMPLATE_A_SRC = '''"""Differential expression: treated ({treated}) vs control ({control})."""
 from pathlib import Path
 
 import numpy as np
@@ -52,9 +60,9 @@ counts = counts[counts.sum(axis=1) >= 10]
 counts = counts.T
 metadata = metadata.loc[counts.index]
 
-dds = DeseqDataSet(counts=counts, metadata=metadata, design="~condition", quiet=True)
+dds = DeseqDataSet(counts=counts, metadata=metadata, design="{design}", quiet=True)
 dds.deseq2()
-stats = DeseqStats(dds, contrast=["condition", "B", "A"], quiet=True)
+stats = DeseqStats(dds, contrast=["condition", "{treated}", "{control}"], quiet=True)
 stats.summary()
 res = stats.results_df
 
@@ -89,9 +97,9 @@ def load_matrix(path):
 
 
 def run_de(cts, coldata, alpha=0.05):
-    model = DeseqDataSet(counts=cts, metadata=coldata, design="~condition", quiet=True)
+    model = DeseqDataSet(counts=cts, metadata=coldata, design="{design}", quiet=True)
     model.deseq2()
-    tester = DeseqStats(model, contrast=["condition", "B", "A"], alpha=alpha, quiet=True)
+    tester = DeseqStats(model, contrast=["condition", "{treated}", "{control}"], alpha=alpha, quiet=True)
     tester.summary()
     return tester.results_df
 
@@ -149,5 +157,18 @@ TEMPLATES: dict[str, Template] = {
 }
 
 
-def render(t: Template, heatmap: bool) -> str:
-    return t.source.format(heatmap=t.heatmap_block if heatmap else "")
+def render(
+    t: Template, heatmap: bool, *, paired: bool = False, treated: str = "B", control: str = "A"
+) -> str:
+    return t.source.format(
+        heatmap=t.heatmap_block if heatmap else "",
+        design="~donor + condition" if paired else "~condition",
+        treated=treated,
+        control=control,
+    )
+
+
+def render_readme(
+    t: Template, *, paired: bool = False, treated: str = "B", control: str = "A"
+) -> str:
+    return t.readme.format(treated=treated, control=control, design_note=DESIGN_NOTES[paired])

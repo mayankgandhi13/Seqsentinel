@@ -64,6 +64,7 @@ class SinkUse:
     func: str
     counts: Origin
     metadata: Origin
+    design: str | None = None  # formula string if given as a literal, e.g. "~donor + condition"
 
 
 @dataclass
@@ -244,12 +245,25 @@ class _Provenance:
                         _call_name(sub),
                         self.expr_origin(kws.get(ckw), env),
                         self.expr_origin(kws.get(mkw), env),
+                        _literal_str(kws.get("design")),
                     )
                 )
 
     def run(self) -> ProvenanceResult:
         self.block(self.tree.body, {})
         return self.result
+
+
+def _literal_str(node: ast.expr | None) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
+def design_terms(design: str) -> set[str]:
+    """Variable names in a model formula: '~ donor + condition' -> {'donor', 'condition'}."""
+    rhs = design.split("~", 1)[-1]
+    return set(re.findall(r"[A-Za-z_][A-Za-z0-9_.]*", rhs)) - {"C", "Q", "I"}
 
 
 def analyze_provenance(src_file: str, source: str, data_files: set[str]) -> ProvenanceResult:

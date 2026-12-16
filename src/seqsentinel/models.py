@@ -120,6 +120,8 @@ class Effect(BaseModel):
     recall_of_true_de: float | None = None
     # Significant features whose IDs do not exist in the clean data (annotation consequence)
     n_significant_unrecognized_ids: int | None = None
+    # Among genes significant in both, share whose log2 fold change has the clean twin's sign
+    lfc_sign_agreement_vs_clean: float | None = None
 
     @property
     def silent(self) -> bool:

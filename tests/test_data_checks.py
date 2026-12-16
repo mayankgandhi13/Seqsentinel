@@ -12,9 +12,12 @@ from seqsentinel.bench.simulate import (
 )
 from seqsentinel.checks.data import (
     as_feature_by_sample,
+    batch_confounding,
+    batch_effect_strength,
     count_matrix_state,
     group_correlation_outliers,
     identifier_corruption,
+    pairing_omitted,
     sex_concordance,
 )
 
@@ -87,3 +90,31 @@ def test_clean_ids_with_legacy_symbols_are_not_flagged(sim: SimulatedDataset) ->
 def test_converted_ids_are_flagged(sim: SimulatedDataset, bad: str) -> None:
     res = identifier_corruption([*sim.counts.index, bad])
     assert res.status == "corrupted" and bad in res.corrupted
+
+
+def test_pairing_omitted_needs_shared_donors() -> None:
+    paired = simulate(DatasetSpec("p", seed=5, template="A", n_per_group=4, paired=True))
+    assert pairing_omitted(paired.metadata, "condition", {"condition"}).status == "pairing_omitted"
+    assert pairing_omitted(paired.metadata, "condition", {"donor", "condition"}).status == "ok"
+    # Hard negative: a donor column with one sample per donor is not pairing.
+    unpaired = simulate(DatasetSpec("u", seed=5, template="A", n_per_group=4))
+    assert pairing_omitted(unpaired.metadata, "condition", {"condition"}).status == "ok"
+
+
+def test_batch_confounding(sim: SimulatedDataset) -> None:
+    assert batch_confounding(sim.metadata, "condition").status == "ok"
+    meta = sim.metadata.copy()
+    meta["batch"] = meta["condition"].map({"A": "b1", "B": "b2"})
+    res = batch_confounding(meta, "condition")
+    assert res.status == "confounded" and res.cramers_v == pytest.approx(1.0)
+
+
+def test_batch_effect_strength_separates_clean_from_shifted() -> None:
+    ds = simulate(DatasetSpec("b", seed=9, template="A", n_per_group=6))
+    assert batch_effect_strength(ds.counts, ds.metadata, "condition").status == "weak"
+    rng = np.random.default_rng(0)
+    counts = ds.counts.copy()
+    b2 = list(ds.metadata.index[ds.metadata.batch == "b2"])
+    genes = list(rng.choice(counts.index[:-6], 450, replace=False))
+    counts.loc[genes, b2] = rng.poisson(counts.loc[genes, b2] * 2.0 ** rng.normal(0, 1.0, (450, 1)))
+    assert batch_effect_strength(counts, ds.metadata, "condition").status == "strong"

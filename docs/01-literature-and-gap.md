@@ -86,12 +86,36 @@ conclusions unchanged:
 * Rules alone reach precision = recall = 1.0 on `missing_multiple_testing` and
   `normalized_input_to_count_model`, on both the dev template and the held-out template.
   **These two types are too easy as currently injected**; they cannot show LLM value.
-* Feeding rounded CPM or rounded median-of-ratios counts to pydeseq2 changed the
-  significant-gene set very little (median Jaccard vs clean 0.95 and 0.98). At this
-  simulated depth (~0.3M reads/sample, far below real 20–30M) the "error" is close to
-  harmless. My *unverified prediction* is that at realistic depth, CPM rounding shrinks
-  counts ~20–30× and hurts power — this must be measured, not assumed. **Ground truth has to
-  include consequence, or the benchmark rewards flagging harmless deviations.**
+* **Rounded normalized counts: harmless or not depends on which normalization and on depth.**
+  In v0/v1, rounded CPM and rounded median-of-ratios changed the significant-gene set very
+  little (median Jaccard 0.95 and 0.98). I predicted that at realistic depth CPM rounding would
+  hurt. **Measured since (`scripts/depth_experiment.py`, `results/depth_experiment.csv`,
+  figure 08):**
+
+  | reads/sample (20k-gene transcriptome) | raw recall | rounded CPM recall (Jaccard vs raw) | rounded median-of-ratios (Jaccard) |
+  |---|---|---|---|
+  | ~0.9M | 0.41 | 0.41 (0.96) | 0.41 (0.96) |
+  | ~3.7M | 0.57 | 0.36 (0.57) | 0.57 (0.99) |
+  | ~15M | 0.65 | 0.34 (0.48) | 0.65 (0.99) |
+  | ~37M | 0.67 | 0.36 (0.48) | 0.67 (0.99) |
+
+  Rounded CPM loses about half of the true hits from ~4M reads on. Deeper sequencing doesn't
+  help, because CPM caps every gene at ~50 per million. Rounded median-of-ratios stays on the
+  count scale and is harmless at every depth, so that half of my prediction was wrong.
+
+  **Correction to v0/v1:** the old "~0.3M reads/sample" label was misleading. The simulation
+  has 1,500 genes, and per gene its coverage matches ~5M reads on a real transcriptome. Its
+  CPM was computed over 1,500 genes (~667 per gene instead of ~50), which made the CPM bug look
+  much milder than it is. v2 computes CPM against a 20k-gene transcriptome
+  (`transcriptome_cpm`) and mixes depths of ~5M, ~20M and ~40M reads.
+
+  **Open question (unresolved):** the *correct* pipeline's empirical FDR rises above the
+  nominal 5% at depth (~0.10 at 15–37M; 0.07 in v1). This could be a simulator artefact (the
+  dispersion model) or a pydeseq2 behaviour. Investigate before interpreting FDR effects as
+  absolute numbers. Differences against the clean twin are still valid.
+
+  **Ground truth has to include consequence, or the benchmark rewards flagging harmless
+  deviations.**
 * Swapping one pair of samples across conditions is catastrophic at n=3–8 per group
   (recall of true DE genes 0.64 → ~0.08), and sex-concordant swaps are caught only by a weak
   correlation heuristic that also alarms on 20–30% of clean controls. No amount of code

@@ -1,7 +1,7 @@
 """Generate the explanatory figures in docs/figures/.
 
 Usage:
-    python scripts/make_figures.py [benchmarks/bulk_de_v1] [results/rules_v1.jsonl]
+    python scripts/make_figures.py [benchmarks/bulk_de_v2] [results/rules_v2.jsonl]
 
 Data figures read the benchmark labels (measured effects), the case files, and the
 rules-system predictions. Diagram figures are drawn from fixed content.
@@ -28,12 +28,13 @@ from seqsentinel.checks.data import (
     sex_concordance,
 )
 
-# ---- palette (reference categorical slots 1-4 + neutral; light mode) -------------------
+# ---- palette (reference categorical slots 1-6 + neutral; light mode) -------------------
 SURFACE = "#ffffff"
 TEXT = "#191919"
 TEXT2 = "#666666"
 GRID = "#e6e6e6"
 BLUE, ORANGE, AQUA, YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"
+MAGENTA, GREEN = "#ee7fac", "#008a17"
 NEUTRAL = "#9c9c9c"
 BLUE_LIGHT, BLUE_PALE = "#84b9f3", "#cce3fd"
 
@@ -145,6 +146,7 @@ def fig_mindmap() -> None:
                 "• samples swapped / mislabeled",
                 "• raw p-values, no FDR correction",
                 "• gene names turned into dates",
+                "• contrast flipped vs the stated goal",
                 "• hg19 vs hg38, 0- vs 1-based",
             ],
         ),
@@ -183,15 +185,16 @@ def fig_mindmap() -> None:
             ],
         ),
         (
-            "FIRST RESULTS\n(100 cases)",
+            "FIRST RESULTS\n(148 cases)",
             -150,
             [
-                "• rules catch all raw-p, normalized-",
-                "   count and genes-to-dates bugs",
-                "• normalized counts barely changed",
-                "   DE results at this depth",
-                "• one swapped pair wipes out",
-                "   most true DE genes",
+                "• rules catch raw-p, normalized counts,",
+                "   genes→dates, batch, dropped pairing",
+                "• rules miss every flipped contrast",
+                "   (needs the README): LLM test case",
+                "• rounded CPM loses ~half the hits",
+                "   at real depth; rounded DESeq2-",
+                "   normalized counts are harmless",
                 "• same-sex swaps: weak signal only",
             ],
         ),
@@ -353,14 +356,14 @@ def fig_flow() -> None:
         yb1,
         W,
         H,
-        "Bug injectors\nnormalize counts · raw p\nswap samples\ngene names → dates",
+        "Bug injectors\nnormalized counts · raw p\nswaps · genes→dates\nflipped contrast · batch",
         fill="#fde3d4",
         edge=ORANGE,
         size=8.5,
     )
     _box(ax, 10.7, yb1, W, H, "Execute both twins\n(pydeseq2)\nsilent? how much harm?", size=8.5)
     _box(ax, 13.8, yb1, W + 0.3, H, "Hidden labels\nbug type · location\nmeasured effect", size=8.5)
-    _box(ax, 4.7, yb2, W, H, "Cases folder\n100 analyses\n(20 clean controls)", size=8.5)
+    _box(ax, 4.7, yb2, W, H, "Cases folder\n148 analyses\n(20 clean controls)", size=8.5)
     _box(
         ax,
         7.7,
@@ -499,6 +502,10 @@ GROUPS = [
     ("sample_swap:sex_concordant", "One sample pair swapped (same sex)", AQUA),
     ("gene_date_conversion:excel_display", "Gene names → dates (2-Sep)", YELLOW),
     ("gene_date_conversion:iso_date", "Gene names → dates (2026-09-02)", YELLOW),
+    ("flipped_contrast:swap_levels", "Contrast flipped vs README", MAGENTA),
+    ("paired_ignored:drop_donor_term", "Paired design analysed as unpaired", MAGENTA),
+    ("batch:confounded", "Batch confounded with condition", GREEN),
+    ("batch:unmodeled", "Strong batch effect not modelled", GREEN),
 ]
 
 
@@ -523,8 +530,13 @@ def fig_consequences(bench: Path) -> None:
             (0, 0.6),
         ),
         ("recall_of_true_de", "Recall of truly DE genes\n(share of true DE genes found)", (0, 1.0)),
+        (
+            "lfc_sign_agreement_vs_clean",
+            "Fold-change direction agrees\nwith the correct result",
+            (0, 1.05),
+        ),
     ]
-    fig, axes = plt.subplots(1, 3, figsize=(15, 6.2), sharey=True)
+    fig, axes = plt.subplots(1, 4, figsize=(19, 8.0), sharey=True)
     rng = np.random.default_rng(0)
     for ax, (m, xlabel, xlim) in zip(axes, metrics, strict=True):
         for gi, (key, _name, color) in enumerate(GROUPS):
@@ -537,7 +549,9 @@ def fig_consequences(bench: Path) -> None:
                 ax.text(
                     0.02,
                     gi,
-                    "n/a (no twin to compare)" if m == "jaccard_vs_clean" else "",
+                    ("n/a (no twin to compare)" if key == "clean" else "n/a (nothing significant)")
+                    if m in ("jaccard_vs_clean", "lfc_sign_agreement_vs_clean")
+                    else "",
                     va="center",
                     fontsize=8,
                     color=TEXT2,
@@ -573,7 +587,7 @@ def fig_consequences(bench: Path) -> None:
     _title(
         fig,
         "Why measure harm: not every 'bug' changes the answer",
-        "Raw p-values inflate false discoveries ~5×; one swapped pair wipes out most true hits; rounded normalized counts barely matter at this depth; genes→dates leaves statistics intact but renames ~2 hits.",
+        "Raw p-values and confounded batches inflate false discoveries; swaps and dropped pairing lose true hits; a flipped contrast keeps the genes but reverses every direction; rounded DESeq2-normalized counts are harmless.",
     )
     fig.tight_layout()
     fig.savefig(OUT / "04_bug_consequences.png")
@@ -590,9 +604,11 @@ def fig_detection(bench: Path, preds_path: Path) -> None:
         "normalized_input_to_count_model": "Normalized counts into DESeq2",
         "sample_label_mismatch": "Swapped samples",
         "identifier_corruption": "Gene names turned into dates",
+        "design_mismatches_stated_goal": "Design ≠ stated goal\n(flipped contrast, pairing dropped)",
+        "batch_confounded_or_unmodeled": "Batch confounded / not modelled",
     }
     types = [t.error_type for t in b_all.per_type]
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 4.6), gridspec_kw={"width_ratios": [3, 2]})
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5.6), gridspec_kw={"width_ratios": [3, 2]})
     y = np.arange(len(types))
     h = 0.2
     for off, board, color, lab in [
@@ -621,8 +637,8 @@ def fig_detection(bench: Path, preds_path: Path) -> None:
     ax2.grid(axis="y", visible=False)
     _title(
         fig,
-        "Rules-only results on the benchmark (100 analyses)",
-        "Three bug types are fully caught. Swaps trade off: the weak correlation signal finds all of them but also flags correct analyses.",
+        f"Rules-only results on the benchmark ({len(labels)} analyses)",
+        "Rules never catch a flipped contrast (no rule reads the README): that is where an LLM must prove itself. The weak swap signal finds every swap but flags correct analyses.",
     )
     fig.tight_layout()
     fig.savefig(OUT / "05_detection_results.png")
@@ -634,7 +650,7 @@ def fig_count_state(bench: Path) -> None:
     pts: dict[str, list[tuple[float, float]]] = {}
     for lab in labels.values():
         key = _key(lab)
-        if key.startswith(("sample_swap", "raw_pvalue", "gene_date")):
+        if not key.startswith(("clean", "normalized_counts")):
             continue
         t = TEMPLATES[lab.template]
         mat, _ = as_feature_by_sample(read_table(bench / "cases" / lab.case_id / t.counts_file))
@@ -824,9 +840,77 @@ def fig_sex_check(bench: Path) -> None:
     plt.close(fig)
 
 
+def fig_depth(csv: Path) -> None:
+    """Depth experiment (scripts/depth_experiment.py): when does rounded CPM hurt?"""
+    import pandas as pd
+
+    if not csv.exists():
+        return
+    df = pd.read_csv(csv)
+    series = [
+        ("raw", "Raw counts (correct)", NEUTRAL, "o"),
+        ("mor_rounded", "DESeq2-normalized, rounded", ORANGE, "D"),
+        ("cpm_rounded", "CPM, rounded", BLUE, "s"),
+    ]
+    panels = [
+        ("recall", "Recall of truly DE genes", (0, 0.8)),
+        ("jaccard_vs_raw", "Overlap with the correct result (Jaccard)", (0, 1.05)),
+    ]
+    fig, axes = plt.subplots(1, 2, figsize=(13, 4.8))
+    for ax, (metric, ylabel, ylim) in zip(axes, panels, strict=True):
+        for key, name, color, marker in series:
+            if metric == "jaccard_vs_raw" and key == "raw":
+                continue
+            g = df[df.variant == key].groupby("depth_scale")
+            x = g["equiv_reads_per_sample"].median() / 1e6
+            med, lo, hi = g[metric].median(), g[metric].quantile(0.25), g[metric].quantile(0.75)
+            ax.fill_between(x, lo, hi, color=color, alpha=0.15, linewidth=0, zorder=1)
+            ax.plot(
+                x,
+                med,
+                color=color,
+                linewidth=2,
+                marker=marker,
+                markersize=8,
+                markeredgecolor=SURFACE,
+                markeredgewidth=1.5,
+                label=name,
+                linestyle=(0, (4, 3)) if key == "raw" else "-",
+                zorder=4 if key == "raw" else 3,
+            )
+            if metric == "jaccard_vs_raw":  # the left panel overlaps; it carries the legend
+                ax.text(x.iloc[-1] * 1.12, med.iloc[-1], name, va="center", fontsize=9, color=TEXT)
+        ax.set_xscale("log")
+        ax.set_xlim(0.7, 140)
+        ax.set_xticks([1, 4, 15, 37], ["1M", "4M", "15M", "37M"])
+        ax.minorticks_off()
+        ax.set_ylim(*ylim)
+        ax.set_xlabel("Reads per sample (on a 20k-gene transcriptome)", fontsize=9)
+        ax.set_ylabel(ylabel, fontsize=9)
+        ax.grid(axis="x", visible=False)
+    axes[0].legend(loc="lower left", frameon=False, fontsize=9)
+    n_seeds = df["seed"].nunique()
+    fig.text(
+        0.99,
+        -0.03,
+        f"Simulated, 4 vs 4 samples, {n_seeds} datasets per depth. Line = median, band = interquartile range.",
+        ha="right",
+        fontsize=8.5,
+        color=TEXT2,
+    )
+    _title(
+        fig,
+        "Rounded CPM throws away about half the real hits at realistic depth",
+        "CPM caps every gene at ~50 counts per million, so deeper sequencing does not help. Rounded DESeq2-normalized counts stay on the count scale and are harmless.",
+    )
+    fig.tight_layout()
+    fig.savefig(OUT / "08_depth_experiment.png")
+    plt.close(fig)
+
+
 def main() -> None:
-    bench = Path(sys.argv[1] if len(sys.argv) > 1 else "benchmarks/bulk_de_v1")
-    preds = Path(sys.argv[2] if len(sys.argv) > 2 else "results/rules_v1.jsonl")
+    bench = Path(sys.argv[1] if len(sys.argv) > 1 else "benchmarks/bulk_de_v2")
+    preds = Path(sys.argv[2] if len(sys.argv) > 2 else "results/rules_v2.jsonl")
     OUT.mkdir(parents=True, exist_ok=True)
     fig_mindmap()
     fig_flow()
@@ -835,6 +919,7 @@ def main() -> None:
     fig_detection(bench, preds)
     fig_count_state(bench)
     fig_sex_check(bench)
+    fig_depth(Path("results/depth_experiment.csv"))
     print("\n".join(sorted(str(p) for p in OUT.glob("*.png"))))
 
 

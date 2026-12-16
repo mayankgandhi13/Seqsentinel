@@ -55,3 +55,15 @@ def test_provenance_detects_in_code_normalization() -> None:
     prov = analyze_provenance("a.py", src, {"counts.csv", "meta.csv"})
     assert prov.sinks[0].counts.transforms
     assert prov.sinks[0].counts.transforms[0][0] == 3
+
+
+def test_design_formula_is_captured() -> None:
+    from seqsentinel.checks.code import design_terms
+
+    for t in TEMPLATES.values():
+        files = {t.counts_file, t.metadata_file}
+        for paired, expected in ((False, "~condition"), (True, "~donor + condition")):
+            sink = analyze_provenance(t.code_file, render(t, False, paired=paired), files).sinks[0]
+            assert sink.design == expected
+    assert design_terms("~ donor + condition") == {"donor", "condition"}
+    assert design_terms("~C(batch) + condition") == {"batch", "condition"}

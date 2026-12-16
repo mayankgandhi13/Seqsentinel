@@ -19,9 +19,9 @@ depend on the language and the LLM reads R. R *provenance* (which file reaches
 | 1 | `normalized_input_to_count_model` | bulk DE | data | ✅ injected + detected (slice) |
 | 2 | `sample_label_mismatch` | bulk DE | data | ✅ injected + detected (slice) |
 | 3 | `missing_multiple_testing` | bulk DE | code | ✅ injected + detected (slice) |
-| 4 | `batch_confounded_or_unmodeled` | bulk DE | code + data | planned |
+| 4 | `batch_confounded_or_unmodeled` | bulk DE | code + data | ✅ injected + detected (slice v2) |
 | 5 | `gene_id_namespace_mismatch` | bulk DE | code + data | planned |
-| 6 | `design_mismatches_stated_goal` | bulk DE | prose + code (+ data) | planned: **the LLM-favoured type** |
+| 6 | `design_mismatches_stated_goal` | bulk DE | prose + code (+ data) | ✅ injected (v2). Pairing dropped: detected by a rule. Flipped contrast: **no rule, the LLM test case** |
 | 7 | `sc_nonraw_input` | scRNA | data | planned |
 | 8 | `sc_mito_pattern_mismatch` | scRNA | code + data | planned |
 | 9 | `coordinate_off_by_one` | intervals | code + data | planned |
@@ -110,8 +110,12 @@ nor penalized. (Thresholds are a design choice to pre-register.)
   "any normalized file ⇒ bug"); single-sex datasets (sex check must stay silent);
   `-log10(pvalue)` for a volcano plot (fools a naive raw-p-value rule); legacy symbols such as
   SEPT2/MARCH1 in clean data (fools "date-prone symbol ⇒ corrupted"); real dates in metadata
-  columns (the ID check only reads the feature axis). Each new type must ship at least one
-  hard negative.
+  columns (the ID check only reads the feature axis); a donor column with one sample per donor
+  (fools "donor column not in design ⇒ pairing ignored"); datasets where the README calls
+  condition **A** the treated group, so the correct contrast token is `A, B` in some clean
+  analyses and `B, A` in others (fools "contrast must be B vs A"; tested); balanced batches
+  without a batch effect in every clean analysis (fools "batch column not in design ⇒ bug").
+  Each new type must ship at least one hard negative.
 
 ### Splits and overfitting control
 * **Template-held-out:** rules may be tuned on dev templates only; test templates are written
@@ -120,6 +124,29 @@ nor penalized. (Thresholds are a design choice to pre-register.)
 * Before the paper: add **blinded templates** written by someone who has not seen the rules,
   and rewrite public tutorials rather than copying them verbatim, to limit memorization by
   the LLMs (public vignettes are almost certainly in their training data).
+
+### v2 additions: design and batch types, realistic depth
+* `design_mismatches_stated_goal`, two injectors:
+  * `flipped_contrast`: swaps the contrast levels. The README fixes the direction ("positive
+    log2 fold changes mean higher expression in treated samples"). Consequence: the same
+    genes with every fold change reversed (sign agreement 0, Jaccard 1). The rules system has
+    no rule for this on purpose, because the evidence is prose against code.
+  * `paired_ignored`: drops `donor` from `~donor + condition` in paired datasets. Detected
+    by D-DES-001: the donor column links samples across conditions and is absent from the
+    design.
+* `batch_confounded_or_unmodeled`, one injector with two variants:
+  * `confounded`: batch follows condition, with a batch shift on 15% of genes. D-BAT-001,
+    Cramér's V ≥ 0.8.
+  * `unmodeled`: balanced batches with a strong shift on 30% of genes that the design
+    ignores. D-BAT-002: fraction of genes whose condition-centred expression varies with batch
+    beyond a within-condition permutation null. The threshold of 0.04 was tuned on the dev
+    split only (clean max 0.022, unmodelled min 0.067).
+  * Limitation: the clean twin has no batch effect, so the measured consequence mixes "batch
+    effect exists" with "design ignores it". A fixed twin (`~batch + condition` on the same
+    data) would isolate the design error. Planned.
+* Realistic depth: datasets cycle through ~5M, ~20M and ~40M reads per sample (20k-gene
+  transcriptome equivalent), and CPM is computed against the full transcriptome. See docs/01
+  §1.5 for why this matters.
 
 ### Seeds: simulated now, real next
 The slice uses a negative-binomial simulator because it gives exact truth (DE genes) for
@@ -152,8 +179,8 @@ LLM".
 ## 2.6 Twelve-week plan
 | Weeks | Deliverable | Exit criterion |
 |---|---|---|
-| 1–2 ✅(slice) | scaffold, 4 types, bench build/execute/score, rules baseline | tests green, slice report |
-| 2–3 | run LLM baselines (a)(b)(d) on slice; pre-register thresholds + hypotheses | first 4-system table |
+| 1–2 ✅(slice) | scaffold, 6 types, bench build/execute/score, rules baseline, depth experiment | tests green, slice report |
+| 2–3 | freeze `docs/04-preregistration.md`; run LLM baselines (a)(b)(d) on slice | first 4-system table |
 | 3–5 | bulk DE types 4–6 (+hard negatives), real-data seeds, depth parameter | 6 bulk types, effects measured |
 | 5–7 | scRNA types 7–8; interval types 9–11 | 11 types |
 | 8 | blinded templates from a labmate; test split frozen | held-out set locked |
