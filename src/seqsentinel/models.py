@@ -27,6 +27,9 @@ class ErrorType(StrEnum):
     CONTIG_NAMING_MISMATCH = "contig_naming_mismatch"
     # Genomic ML
     TRAIN_TEST_LEAKAGE = "train_test_leakage"
+    # Any analysis type: values silently altered by parsing / file handling
+    IDENTIFIER_CORRUPTION = "identifier_corruption"
+    NOTEBOOK_STALE_STATE = "notebook_stale_state"
     # Escape hatch for findings outside the taxonomy (counted as false alarms in scoring)
     OTHER = "other"
 
@@ -115,6 +118,8 @@ class Effect(BaseModel):
     empirical_fdr: float | None = None
     clean_empirical_fdr: float | None = None
     recall_of_true_de: float | None = None
+    # Significant features whose IDs do not exist in the clean data (annotation consequence)
+    n_significant_unrecognized_ids: int | None = None
 
     @property
     def silent(self) -> bool:

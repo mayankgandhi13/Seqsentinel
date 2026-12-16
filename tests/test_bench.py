@@ -62,6 +62,23 @@ def test_rules_end_to_end(small_bench: Path, tmp_path: Path) -> None:
     assert by["normalized_input_to_count_model"].recall == 1.0
     assert by["missing_multiple_testing"].fp == 0
     assert by["normalized_input_to_count_model"].fp == 0
+    assert by["identifier_corruption"].recall == 1.0
+    assert by["identifier_corruption"].fp == 0
+
+
+def test_date_conversion_changes_only_names(small_bench: Path) -> None:
+    from seqsentinel.bench.injectors import spreadsheet_date
+
+    assert spreadsheet_date("SEPT2", "excel_display") == "2-Sep"
+    assert spreadsheet_date("MARCH11", "iso_date") == "2026-03-11"
+    assert spreadsheet_date("GENE00012", "excel_display") is None
+    n = 0
+    for lab in load_labels(small_bench).values():
+        for e in lab.injected:
+            if e.error_type == ErrorType.IDENTIFIER_CORRUPTION:
+                n += 1
+                assert e.params["converted"], "injector must convert at least one symbol"
+    assert n > 0
 
 
 def _label(cid: str, et: ErrorType | None) -> CaseLabel:
@@ -147,4 +164,8 @@ def test_execution_measures_effects(tmp_path: Path) -> None:
     clean, mtc = eff["clean"], eff["raw_pvalue_threshold"]
     assert mtc.n_significant > clean.n_significant  # type: ignore[union-attr,operator]
     assert mtc.empirical_fdr > clean.empirical_fdr  # type: ignore[union-attr,operator]
+    # date conversion: statistics unchanged, but some called genes lose their real names
+    assert clean.n_significant_unrecognized_ids == 0  # type: ignore[union-attr]
+    dates = eff["gene_date_conversion"]
+    assert dates.n_significant == clean.n_significant  # type: ignore[union-attr]
     json.dumps([lab.model_dump() for lab in labels])

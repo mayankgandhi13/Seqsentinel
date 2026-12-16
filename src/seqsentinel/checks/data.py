@@ -8,6 +8,7 @@ not settled facts.
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -261,3 +262,61 @@ def group_correlation_outliers(
             f"'{group_col}' group than with their own"
         )
     return out
+
+
+# ---------------------------------------------------------------------------
+# Identifier corruption (spreadsheet date / number conversion)
+# ---------------------------------------------------------------------------
+
+_MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec"
+_ID_CORRUPTION_PATTERNS: dict[str, re.Pattern[str]] = {
+    # 2-Sep, 02-Sep-2026, 2-Sep-26 (spreadsheet display format)
+    "spreadsheet_date": re.compile(rf"^\d{{1,2}}-({_MONTHS})(-\d{{2,4}})?$", re.IGNORECASE),
+    # Sep-02, Sep-2026
+    "spreadsheet_month_first": re.compile(rf"^({_MONTHS})-\d{{1,4}}$", re.IGNORECASE),
+    # 2026-09-02, 2026/09/02, 09/02/2026 (date parsed and re-written by another tool)
+    "iso_or_slash_date": re.compile(r"^(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}/\d{1,2}/\d{2,4})$"),
+    # 2.31E+19 (an alphanumeric ID such as 2310009E13 read as a number)
+    "scientific_notation": re.compile(r"^\d(\.\d+)?E[+-]?\d+$", re.IGNORECASE),
+}
+
+
+@dataclass
+class IdentifierCorruptionResult:
+    status: str  # corrupted | clean | unknown
+    n_ids: int
+    corrupted: dict[str, str]  # id -> pattern name
+    reason: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def identifier_corruption(
+    ids: list[str] | pd.Index, max_report: int = 20
+) -> IdentifierCorruptionResult:
+    """Flag feature identifiers that look like spreadsheet-converted dates or numbers.
+
+    Run this on the *feature* axis (gene IDs), not on metadata columns, where real dates are
+    legitimate. A single hit is reported: no gene symbol or Ensembl ID has these shapes.
+    """
+    labels = [str(x).strip() for x in ids]
+    if not labels:
+        return IdentifierCorruptionResult("unknown", 0, {}, "no identifiers")
+    hits: dict[str, str] = {}
+    for lab in labels:
+        for name, pat in _ID_CORRUPTION_PATTERNS.items():
+            if pat.match(lab):
+                hits[lab] = name
+                break
+    if not hits:
+        return IdentifierCorruptionResult("clean", len(labels), {}, "no date- or number-like IDs")
+    shown = dict(list(hits.items())[:max_report])
+    return IdentifierCorruptionResult(
+        "corrupted",
+        len(labels),
+        shown,
+        f"{len(hits)} of {len(labels)} feature IDs look like converted dates/numbers "
+        f"(e.g. {', '.join(list(shown)[:5])}); this usually means a spreadsheet converted gene "
+        "symbols such as SEPT2/MARCH1 (2-Sep, 1-Mar).",
+    )

@@ -163,6 +163,40 @@ TAXONOMY: dict[ErrorType, ErrorTypeSpec] = {
             ("random split instead of chromosome/group split", "fit scaler before split"),
         ),
         ErrorTypeSpec(
+            ErrorType.IDENTIFIER_CORRUPTION,
+            "any",
+            "Identifiers or values are silently altered while a table is read, edited or "
+            "written: gene symbols turned into dates by spreadsheet software (SEPT2 -> 2-Sep), "
+            "IDs turned into numbers (scientific notation, lost leading zeros), or fields "
+            "shifted by an unquoted delimiter. The analysis runs, but results are annotated "
+            "with the wrong or unrecognizable names.",
+            Visibility.DATA,
+            (
+                "feature IDs that parse as dates or scientific-notation numbers",
+                "IDs absent from the reference annotation / other input tables",
+                "rows with a different number of fields than the header",
+            ),
+            (
+                "convert date-prone gene symbols to spreadsheet date strings",
+                "convert date-prone gene symbols to ISO dates",
+            ),
+            implemented=True,
+        ),
+        ErrorTypeSpec(
+            ErrorType.NOTEBOOK_STALE_STATE,
+            "any",
+            "A notebook's saved outputs come from hidden state: cells were run out of order, "
+            "edited after running, or depend on a variable whose defining cell was deleted, "
+            "so a fresh top-to-bottom run gives different results (or fails).",
+            Visibility.CODE,
+            (
+                "non-monotonic execution counts",
+                "name used before (or never) defined in top-to-bottom order",
+                "saved outputs differ from a fresh re-run",
+            ),
+            ("reorder cells after execution", "delete a defining cell but keep its outputs"),
+        ),
+        ErrorTypeSpec(
             ErrorType.OTHER,
             "any",
             "A real scientific-validity problem not covered by the other categories.",

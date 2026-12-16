@@ -14,6 +14,14 @@ import pandas as pd
 
 SEX_GENES_F = ["XIST"]
 SEX_GENES_M = ["RPS4Y1", "DDX3Y", "KDM5D", "UTY", "EIF1AY"]
+# Legacy HGNC symbols that spreadsheet software converts to dates (Ziemann et al. 2016,
+# Genome Biology 17:177). HGNC renamed them in 2020 (SEPTIN*, MARCHF*, DELEC1), but they are
+# still common in older annotation and in public datasets, so clean data may contain them.
+DATE_PRONE_SYMBOLS = (
+    [f"SEPT{i}" for i in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14)]
+    + [f"MARCH{i}" for i in range(1, 12)]
+    + ["DEC1"]
+)
 
 
 @dataclass(frozen=True)
@@ -60,6 +68,11 @@ def simulate(spec: DatasetSpec) -> SimulatedDataset:
 
     n_auto = spec.n_genes - len(SEX_GENES_F) - len(SEX_GENES_M)
     genes = [f"GENE{i + 1:05d}" for i in range(n_auto)]
+    # Deterministic positions (no RNG draws), so counts are identical to the unnamed version.
+    step = max(1, n_auto // len(DATE_PRONE_SYMBOLS))
+    for k, sym in enumerate(DATE_PRONE_SYMBOLS):
+        if k * step + 3 < n_auto:
+            genes[k * step + 3] = sym
     base = np.exp(rng.normal(4.0, 1.6, n_auto))
     disp = 0.04 + 1.5 / base
     lfc = np.zeros(n_auto)

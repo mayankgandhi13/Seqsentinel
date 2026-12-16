@@ -12,7 +12,7 @@ depend on the language and the LLM reads R. R *provenance* (which file reaches
 (biowarden covers the CLI level), Jupyter extension, CI hook. A thin MCP server is cheap
 (the toolbox already exists) and can land in week 11 if the evaluation is on track.
 
-**Error types (11 core + 2 stretch).** IDs match `seqsentinel.models.ErrorType`.
+**Error types (12 core + 3 stretch).** IDs match `seqsentinel.models.ErrorType`.
 
 | # | ID | Analysis | Evidence lives in | Status |
 |---|---|---|---|---|
@@ -27,11 +27,24 @@ depend on the language and the LLM reads R. R *provenance* (which file reaches
 | 9 | `coordinate_off_by_one` | intervals | code + data | planned |
 | 10 | `genome_build_mismatch` | intervals | data | planned |
 | 11 | `contig_naming_mismatch` | intervals | data | planned |
+| 12 | `identifier_corruption` | any (slice: bulk DE) | data | ✅ injected + detected (slice v1) |
 | S1 | `sc_doublets_unfiltered` | scRNA | code + data | stretch: ground truth is fuzzy |
 | S2 | `train_test_leakage` | genomic ML | code + data | stretch: well covered for generic ML by Yang et al. 2022 |
+| S3 | `notebook_stale_state` | any notebook | code (+ saved outputs) | stretch: out-of-order or deleted cells; Samuel & Mietchen 2024 measure how often notebooks fail to reproduce |
 
 Why not more types: each type needs an injector, a detector, hard negatives and a
-consequence metric. Eleven well-measured types beat twenty shallow ones.
+consequence metric. A dozen well-measured types beat twenty shallow ones.
+
+**`identifier_corruption` (added in v1).** IDs or values silently changed while a file is
+read, edited or written. The canonical case is spreadsheet software turning gene symbols
+into dates (SEPT2 → `2-Sep`, MARCH1 → `1-Mar`). Ziemann et al. 2016 found this in about 20%
+of papers with Excel gene lists, and Abeysooriya et al. 2021 found it still growing (about
+30%). HGNC renamed these genes in 2020 (SEPTIN2, MARCHF1), but legacy symbols remain in older
+annotation. Other members, still to be injected: IDs read as numbers (`2310009E13` →
+`2.31E+19`, lost leading zeros) and column shifts from unquoted delimiters. Related types
+kept separate because their evidence and fix differ: `gene_id_namespace_mismatch`,
+`coordinate_off_by_one`, `genome_build_mismatch`. Consequence is measured as the number of
+significant genes whose name no longer exists in the data (`n_significant_unrecognized_ids`).
 
 Strandedness was dropped from the core list: it needs BAM-level data (too heavy for a
 laptop benchmark) and biowarden already guards featureCounts/HTSeq strandedness.
@@ -65,7 +78,8 @@ parameters.
 
 ### Mutation classes
 1. **Data mutation, code fixed** (data-visible): rewrite an input file (normalize counts, swap
-   sample columns, lift coordinates to another build, strip `chr`).
+   sample columns, convert gene symbols to dates, lift coordinates to another build, strip
+   `chr`).
 2. **Code mutation, data fixed** (code-visible): AST-located single-token edits (`padj` →
    `pvalue`, drop a `- 1`, swap contrast levels). Located by AST, not template line numbers,
    so injectors work on any analysis that contains the pattern.
@@ -94,8 +108,10 @@ nor penalized. (Thresholds are a design choice to pre-register.)
 * Hard negatives in the slice: raw counts with near-equal library sizes (fools naive
   "constant column sums ⇒ normalized"); a normalized matrix loaded *only* for a heatmap (fools
   "any normalized file ⇒ bug"); single-sex datasets (sex check must stay silent);
-  `-log10(pvalue)` for a volcano plot (fools a naive raw-p-value rule). Each new type must
-  ship at least one hard negative.
+  `-log10(pvalue)` for a volcano plot (fools a naive raw-p-value rule); legacy symbols such as
+  SEPT2/MARCH1 in clean data (fools "date-prone symbol ⇒ corrupted"); real dates in metadata
+  columns (the ID check only reads the feature axis). Each new type must ship at least one
+  hard negative.
 
 ### Splits and overfitting control
 * **Template-held-out:** rules may be tuned on dev templates only; test templates are written
@@ -136,7 +152,7 @@ LLM".
 ## 2.6 Twelve-week plan
 | Weeks | Deliverable | Exit criterion |
 |---|---|---|
-| 1–2 ✅(slice) | scaffold, 3 types, bench build/execute/score, rules baseline | tests green, slice report |
+| 1–2 ✅(slice) | scaffold, 4 types, bench build/execute/score, rules baseline | tests green, slice report |
 | 2–3 | run LLM baselines (a)(b)(d) on slice; pre-register thresholds + hypotheses | first 4-system table |
 | 3–5 | bulk DE types 4–6 (+hard negatives), real-data seeds, depth parameter | 6 bulk types, effects measured |
 | 5–7 | scRNA types 7–8; interval types 9–11 | 11 types |

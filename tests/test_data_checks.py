@@ -14,6 +14,7 @@ from seqsentinel.checks.data import (
     as_feature_by_sample,
     count_matrix_state,
     group_correlation_outliers,
+    identifier_corruption,
     sex_concordance,
 )
 
@@ -71,3 +72,18 @@ def test_group_outlier_flags_swapped_samples_with_strong_effects() -> None:
     a, b = m.index[m.condition == "A"][0], m.index[m.condition == "B"][0]
     res = group_correlation_outliers(ds.counts.rename(columns={a: b, b: a}), m, "condition")
     assert {a, b} <= set(res.suspicious_samples)
+
+
+def test_clean_ids_with_legacy_symbols_are_not_flagged(sim: SimulatedDataset) -> None:
+    # Hard negative: SEPT2 / MARCH1 / DEC1 themselves are valid (legacy) symbols.
+    assert "SEPT2" in sim.counts.index
+    ids = [*sim.counts.index, "ENSG00000229807", "ENSG00000229807.12", "HLA-DRB1", "C1orf112"]
+    assert identifier_corruption(ids).status == "clean"
+
+
+@pytest.mark.parametrize(
+    "bad", ["2-Sep", "1-Mar", "02-Sep-2026", "Sep-02", "2026-09-02", "2.31E+19"]
+)
+def test_converted_ids_are_flagged(sim: SimulatedDataset, bad: str) -> None:
+    res = identifier_corruption([*sim.counts.index, bad])
+    assert res.status == "corrupted" and bad in res.corrupted

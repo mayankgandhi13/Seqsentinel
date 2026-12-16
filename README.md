@@ -2,12 +2,14 @@
 
 Detects **silent scientific errors** in genomics analyses: code that runs and produces
 plausible output while the conclusions are wrong. Examples: normalized counts passed to
-DESeq2, swapped samples, significance called on raw p-values. SeqSentinel combines static
+DESeq2, swapped samples, significance called on raw p-values, gene names turned into dates
+by a spreadsheet. SeqSentinel combines static
 analysis of the code, checks on the input data, and an optional LLM agent. It ships with a
 **planted-bug benchmark**: each bug is executed next to its clean twin to confirm that it is
 silent and to measure how much it changes the results.
 
-Status: research prototype (v0.1). First end-to-end slice: bulk RNA-seq DE, 3 error types.
+Status: research prototype (v0.2). First end-to-end slice: bulk RNA-seq DE, 4 error types
+(results: [`results/slice_v1_rules.md`](results/slice_v1_rules.md)).
 See `docs/` for the literature review, scope and design, and `results/` for numbers.
 **Start with the figures in [`docs/figures/`](docs/figures/README.md)**: a mind map, a flow
 diagram of how it works, and plots of the first benchmark run.
@@ -35,10 +37,10 @@ LLM modes need Anthropic credentials (`ant auth login`, or set `ANTHROPIC_API_KE
 ## Benchmark
 
 ```bash
-seqsentinel bench build benchmarks/bulk_de_v0 --execute --seed 0     # ~6 min on a laptop
-seqsentinel bench run benchmarks/bulk_de_v0 --system rules --out results/rules_v0.jsonl
-seqsentinel bench run benchmarks/bulk_de_v0 --system llm-plain --out results/plain_v0.jsonl --limit 5
-seqsentinel bench score benchmarks/bulk_de_v0 results/rules_v0.jsonl --split test --min-confidence 0.5
+seqsentinel bench build benchmarks/bulk_de_v1 --execute --seed 0     # ~8 min on a laptop
+seqsentinel bench run benchmarks/bulk_de_v1 --system rules --out results/rules_v1.jsonl
+seqsentinel bench run benchmarks/bulk_de_v1 --system llm-plain --out results/plain_v1.jsonl --limit 5
+seqsentinel bench score benchmarks/bulk_de_v1 results/rules_v1.jsonl --split test --min-confidence 0.5
 ```
 
 Systems: `rules`, `llm-plain` (code only, no tools), `llm-code_agent` (browses code),

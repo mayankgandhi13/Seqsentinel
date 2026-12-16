@@ -23,7 +23,12 @@ from typing import Protocol
 import numpy as np
 import pandas as pd
 
-from seqsentinel.bench.simulate import SimulatedDataset, cpm, median_of_ratios_normalize
+from seqsentinel.bench.simulate import (
+    DATE_PRONE_SYMBOLS,
+    SimulatedDataset,
+    cpm,
+    median_of_ratios_normalize,
+)
 from seqsentinel.bench.templates import Template
 from seqsentinel.models import ErrorType, InjectedError, Location, Visibility
 
@@ -195,6 +200,55 @@ class RawPvalueInjector:
         )
 
 
+_MONTH_OF_PREFIX = {"SEPT": ("Sep", 9), "MARCH": ("Mar", 3), "DEC": ("Dec", 12)}
+
+
+def spreadsheet_date(symbol: str, variant: str) -> str | None:
+    """What a spreadsheet makes of a date-prone symbol: SEPT2 -> '2-Sep' or '2026-09-02'."""
+    m = re.fullmatch(r"(SEPT|MARCH|DEC)(\d{1,2})", symbol)
+    if not m:
+        return None
+    mon, num = _MONTH_OF_PREFIX[m.group(1)]
+    day = int(m.group(2))
+    if variant == "excel_display":
+        return f"{day}-{mon}"
+    if variant == "iso_date":
+        return f"2026-{num:02d}-{day:02d}"
+    raise ValueError(variant)
+
+
+class GeneDateConversionInjector:
+    """Gene symbols converted to dates, as if the counts table passed through a spreadsheet.
+
+    The analysis still runs and the statistics are unchanged; only the names are wrong, so
+    affected genes drop out of any annotation, enrichment or cross-study comparison.
+    """
+
+    name = "gene_date_conversion"
+    error_type = ErrorType.IDENTIFIER_CORRUPTION
+    variants: tuple[str, ...] = ("excel_display", "iso_date")
+
+    def applicable(self, ctx: CaseContext, variant: str) -> bool:
+        return any(g in DATE_PRONE_SYMBOLS for g in ctx.dataset.counts.index)
+
+    def apply(self, ctx: CaseContext, variant: str, rng: np.random.Generator) -> InjectedError:
+        counts = read_counts(ctx)
+        mapping = {
+            g: d for g in counts.index if (d := spreadsheet_date(str(g), variant)) is not None
+        }
+        write_counts(ctx, counts.rename(index=mapping))
+        return InjectedError(
+            error_type=self.error_type,
+            injector=self.name,
+            variant=variant,
+            visibility=Visibility.DATA,
+            acceptable_locations=[Location(file=ctx.template.counts_file)],
+            description=f"{len(mapping)} gene symbols in the counts file converted to dates "
+            f"({variant}); code unchanged.",
+            params={"converted": sorted(mapping)},
+        )
+
+
 def _find_line(path: Path, needle: str) -> int | None:
     for i, ln in enumerate(path.read_text().splitlines(), start=1):
         if needle in ln:
@@ -202,4 +256,9 @@ def _find_line(path: Path, needle: str) -> int | None:
     return None
 
 
-INJECTORS: list[Injector] = [NormalizedCountsInjector(), SampleSwapInjector(), RawPvalueInjector()]
+INJECTORS: list[Injector] = [
+    NormalizedCountsInjector(),
+    SampleSwapInjector(),
+    RawPvalueInjector(),
+    GeneDateConversionInjector(),
+]

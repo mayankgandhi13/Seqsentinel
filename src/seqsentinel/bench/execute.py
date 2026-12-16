@@ -36,6 +36,7 @@ def effect_of(
     err: str,
     clean_sig: set[str] | None,
     truth: set[str],
+    universe: set[str] | None = None,
 ) -> Effect:
     if not ok:
         return Effect(ran_ok=False, error_message=err.strip().splitlines()[-1] if err else None)
@@ -54,4 +55,5 @@ def effect_of(
         empirical_fdr=round(fdr(sig), 4),
         clean_empirical_fdr=None if clean_sig is None else round(fdr(clean_sig), 4),
         recall_of_true_de=round(len(sig & truth) / len(truth), 4) if truth else None,
+        n_significant_unrecognized_ids=None if universe is None else len(sig - universe),
     )

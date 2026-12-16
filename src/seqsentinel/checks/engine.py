@@ -90,7 +90,40 @@ def run_rules(bundle: AnalysisBundle, ctx: EngineContext | None = None) -> list[
                     continue
                 checked_pairs.add((f, mf))
                 findings += _identity_checks(bundle, ctx, mat, f, mf)
+
+    # 4) identifiers corrupted by spreadsheet conversion, in any data matrix
+    findings += _identifier_checks(bundle, ctx)
     return findings
+
+
+def _identifier_checks(bundle: AnalysisBundle, ctx: EngineContext) -> list[Finding]:
+    out: list[Finding] = []
+    for f in bundle.data_files:
+        df = _load(bundle, f, ctx)
+        if df is None or not data_checks.looks_like_matrix(df):
+            continue
+        try:
+            mat, _ = data_checks.as_feature_by_sample(df)
+        except ValueError:
+            continue
+        res = data_checks.identifier_corruption(mat.index)
+        if res.status != "corrupted":
+            continue
+        out.append(
+            Finding(
+                error_type=ErrorType.IDENTIFIER_CORRUPTION,
+                severity=Severity.ERROR,
+                confidence=0.9,
+                message=f"{f}: {res.reason}",
+                evidence=[f"{i!r} matches {pat}" for i, pat in res.corrupted.items()],
+                locations=[Location(file=f)]
+                + [Location(file=f, entity=i) for i in list(res.corrupted)[:5]],
+                suggested_fix="Regenerate the table from the source (not via a spreadsheet), or "
+                "map IDs back with an annotation table; prefer stable Ensembl IDs.",
+                source="data:D-ID-001",
+            )
+        )
+    return out
 
 
 def _identity_checks(

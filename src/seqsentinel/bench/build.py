@@ -95,7 +95,13 @@ def build(
         truth_dir = out_dir / "truth"
         truth_dir.mkdir(parents=True, exist_ok=True)
         (truth_dir / f"{spec.dataset_id}.json").write_text(
-            json.dumps({"spec": asdict(spec), "de_genes": ds.de_genes})
+            json.dumps(
+                {
+                    "spec": asdict(spec),
+                    "de_genes": ds.de_genes,
+                    "genes": [str(g) for g in ds.counts.index],
+                }
+            )
         )
         base_label: dict[str, Any] = dict(
             dataset_id=spec.dataset_id,
@@ -155,13 +161,16 @@ def attach_effects(out_dir: Path, labels: list[CaseLabel]) -> None:
     for lab in labels:
         by_ds.setdefault(lab.dataset_id, []).append(lab)
     for ds_id, labs in by_ds.items():
-        truth = set(json.loads((out_dir / "truth" / f"{ds_id}.json").read_text())["de_genes"])
+        tj = json.loads((out_dir / "truth" / f"{ds_id}.json").read_text())
+        truth, universe = set(tj["de_genes"]), set(tj["genes"])
         code_file = TEMPLATES[labs[0].template].code_file
         clean = next(lab for lab in labs if lab.is_control)
         ok, clean_sig, err = run_analysis(out_dir / "cases" / clean.case_id, code_file)
-        clean.effect = effect_of(ok, clean_sig, err, None, truth)
+        clean.effect = effect_of(ok, clean_sig, err, None, truth, universe)
         for lab in labs:
             if lab is clean:
                 continue
             ok, sig, err = run_analysis(out_dir / "cases" / lab.case_id, code_file)
-            lab.effect = effect_of(ok, sig, err, clean_sig if clean.effect.ran_ok else None, truth)
+            lab.effect = effect_of(
+                ok, sig, err, clean_sig if clean.effect.ran_ok else None, truth, universe
+            )

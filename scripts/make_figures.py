@@ -1,7 +1,7 @@
 """Generate the explanatory figures in docs/figures/.
 
 Usage:
-    python scripts/make_figures.py [benchmarks/bulk_de_v0] [results/rules_v0.jsonl]
+    python scripts/make_figures.py [benchmarks/bulk_de_v1] [results/rules_v1.jsonl]
 
 Data figures read the benchmark labels (measured effects), the case files, and the
 rules-system predictions. Diagram figures are drawn from fixed content.
@@ -28,12 +28,12 @@ from seqsentinel.checks.data import (
     sex_concordance,
 )
 
-# ---- palette (reference categorical slots 1-3 + neutral; light mode) -------------------
+# ---- palette (reference categorical slots 1-4 + neutral; light mode) -------------------
 SURFACE = "#ffffff"
 TEXT = "#191919"
 TEXT2 = "#666666"
 GRID = "#e6e6e6"
-BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
+BLUE, ORANGE, AQUA, YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"
 NEUTRAL = "#9c9c9c"
 BLUE_LIGHT, BLUE_PALE = "#84b9f3", "#cce3fd"
 
@@ -144,6 +144,7 @@ def fig_mindmap() -> None:
                 "• normalized counts fed to DESeq2",
                 "• samples swapped / mislabeled",
                 "• raw p-values, no FDR correction",
+                "• gene names turned into dates",
                 "• hg19 vs hg38, 0- vs 1-based",
             ],
         ),
@@ -182,11 +183,11 @@ def fig_mindmap() -> None:
             ],
         ),
         (
-            "FIRST RESULTS\n(80 cases)",
+            "FIRST RESULTS\n(100 cases)",
             -150,
             [
-                "• rules catch all raw-p and",
-                "   normalized-count bugs",
+                "• rules catch all raw-p, normalized-",
+                "   count and genes-to-dates bugs",
                 "• normalized counts barely changed",
                 "   DE results at this depth",
                 "• one swapped pair wipes out",
@@ -292,7 +293,7 @@ def fig_flow() -> None:
         7.0,
         W + 0.4,
         H,
-        "Data checks\nraw vs normalized counts\nsex genes vs metadata",
+        "Data checks\nraw vs normalized counts\nsex genes vs metadata\ngene IDs that look like dates",
         fill=BLUE_PALE,
         edge=BLUE_LIGHT,
         size=8.5,
@@ -352,14 +353,14 @@ def fig_flow() -> None:
         yb1,
         W,
         H,
-        "Bug injectors\nnormalize counts\nswap samples · raw p",
+        "Bug injectors\nnormalize counts · raw p\nswap samples\ngene names → dates",
         fill="#fde3d4",
         edge=ORANGE,
         size=8.5,
     )
     _box(ax, 10.7, yb1, W, H, "Execute both twins\n(pydeseq2)\nsilent? how much harm?", size=8.5)
     _box(ax, 13.8, yb1, W + 0.3, H, "Hidden labels\nbug type · location\nmeasured effect", size=8.5)
-    _box(ax, 4.7, yb2, W, H, "Cases folder\n80 analyses\n(20 clean controls)", size=8.5)
+    _box(ax, 4.7, yb2, W, H, "Cases folder\n100 analyses\n(20 clean controls)", size=8.5)
     _box(
         ax,
         7.7,
@@ -496,6 +497,8 @@ GROUPS = [
     ("raw_pvalue_threshold:padj_to_pvalue", "Raw p-value instead of FDR", ORANGE),
     ("sample_swap:sex_discordant", "One sample pair swapped (different sex)", AQUA),
     ("sample_swap:sex_concordant", "One sample pair swapped (same sex)", AQUA),
+    ("gene_date_conversion:excel_display", "Gene names → dates (2-Sep)", YELLOW),
+    ("gene_date_conversion:iso_date", "Gene names → dates (2026-09-02)", YELLOW),
 ]
 
 
@@ -521,7 +524,7 @@ def fig_consequences(bench: Path) -> None:
         ),
         ("recall_of_true_de", "Recall of truly DE genes\n(share of true DE genes found)", (0, 1.0)),
     ]
-    fig, axes = plt.subplots(1, 3, figsize=(15, 5.2), sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(15, 6.2), sharey=True)
     rng = np.random.default_rng(0)
     for ax, (m, xlabel, xlim) in zip(axes, metrics, strict=True):
         for gi, (key, _name, color) in enumerate(GROUPS):
@@ -562,7 +565,7 @@ def fig_consequences(bench: Path) -> None:
     fig.text(
         0.99,
         -0.04,
-        "Each dot = one analysis (simulated data, 20 datasets). Black tick = median.",
+        "Each dot = one analysis (simulated data, 20 datasets). Black tick = median. Date-converted genes count as misses: the hit exists but under a wrong name.",
         ha="right",
         fontsize=8.5,
         color=TEXT2,
@@ -570,7 +573,7 @@ def fig_consequences(bench: Path) -> None:
     _title(
         fig,
         "Why measure harm: not every 'bug' changes the answer",
-        "Raw p-values inflate false discoveries ~5×; one swapped pair wipes out most true hits; rounded normalized counts barely matter at this depth.",
+        "Raw p-values inflate false discoveries ~5×; one swapped pair wipes out most true hits; rounded normalized counts barely matter at this depth; genes→dates leaves statistics intact but renames ~2 hits.",
     )
     fig.tight_layout()
     fig.savefig(OUT / "04_bug_consequences.png")
@@ -586,9 +589,10 @@ def fig_detection(bench: Path, preds_path: Path) -> None:
         "missing_multiple_testing": "Raw p-value instead of FDR",
         "normalized_input_to_count_model": "Normalized counts into DESeq2",
         "sample_label_mismatch": "Swapped samples",
+        "identifier_corruption": "Gene names turned into dates",
     }
     types = [t.error_type for t in b_all.per_type]
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 3.8), gridspec_kw={"width_ratios": [3, 2]})
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 4.6), gridspec_kw={"width_ratios": [3, 2]})
     y = np.arange(len(types))
     h = 0.2
     for off, board, color, lab in [
@@ -617,8 +621,8 @@ def fig_detection(bench: Path, preds_path: Path) -> None:
     ax2.grid(axis="y", visible=False)
     _title(
         fig,
-        "Rules-only results on the first benchmark (80 analyses)",
-        "Two bug types are fully caught. Swaps trade off: the weak correlation signal finds all of them but also flags correct analyses.",
+        "Rules-only results on the benchmark (100 analyses)",
+        "Three bug types are fully caught. Swaps trade off: the weak correlation signal finds all of them but also flags correct analyses.",
     )
     fig.tight_layout()
     fig.savefig(OUT / "05_detection_results.png")
@@ -630,7 +634,7 @@ def fig_count_state(bench: Path) -> None:
     pts: dict[str, list[tuple[float, float]]] = {}
     for lab in labels.values():
         key = _key(lab)
-        if key.startswith(("sample_swap", "raw_pvalue")):
+        if key.startswith(("sample_swap", "raw_pvalue", "gene_date")):
             continue
         t = TEMPLATES[lab.template]
         mat, _ = as_feature_by_sample(read_table(bench / "cases" / lab.case_id / t.counts_file))
@@ -821,8 +825,8 @@ def fig_sex_check(bench: Path) -> None:
 
 
 def main() -> None:
-    bench = Path(sys.argv[1] if len(sys.argv) > 1 else "benchmarks/bulk_de_v0")
-    preds = Path(sys.argv[2] if len(sys.argv) > 2 else "results/rules_v0.jsonl")
+    bench = Path(sys.argv[1] if len(sys.argv) > 1 else "benchmarks/bulk_de_v1")
+    preds = Path(sys.argv[2] if len(sys.argv) > 2 else "results/rules_v1.jsonl")
     OUT.mkdir(parents=True, exist_ok=True)
     fig_mindmap()
     fig_flow()
