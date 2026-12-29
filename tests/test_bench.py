@@ -179,6 +179,13 @@ def test_score_arithmetic() -> None:
     b2 = score(labels, preds, min_confidence=0.5)
     assert b2.per_type[0].fp == 1 and b2.control_false_alarm_rate == pytest.approx(0.5)
 
+    labels["c4"].tags.append("real:pasilla")
+    labels["c1"].tags.append("real:pasilla")
+    real = score(labels, preds, tag="real:pasilla", min_confidence=0.5)
+    assert real.n_cases == 2 and real.control_false_alarm_rate == pytest.approx(1.0)
+    sim = score(labels, preds, tag="!real:pasilla", min_confidence=0.5)
+    assert sim.n_cases == 3 and sim.control_false_alarm_rate == pytest.approx(0.0)
+
 
 @pytest.mark.slow
 def test_execution_measures_effects(tmp_path: Path) -> None:

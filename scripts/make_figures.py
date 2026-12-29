@@ -1,7 +1,7 @@
 """Generate the explanatory figures in docs/figures/.
 
 Usage:
-    python scripts/make_figures.py [benchmarks/bulk_de_v2] [results/rules_v2.jsonl]
+    python scripts/make_figures.py [benchmarks/bulk_de_v3] [results/rules_v3.jsonl]
 
 Data figures read the benchmark labels (measured effects), the case files, and the
 rules-system predictions. Diagram figures are drawn from fixed content.
@@ -185,7 +185,7 @@ def fig_mindmap() -> None:
             ],
         ),
         (
-            "FIRST RESULTS\n(148 cases)",
+            "FIRST RESULTS\n(184 cases)",
             -150,
             [
                 "• rules catch raw-p, normalized counts,",
@@ -196,6 +196,8 @@ def fig_mindmap() -> None:
                 "   at real depth; rounded DESeq2-",
                 "   normalized counts are harmless",
                 "• same-sex swaps: weak signal only",
+                "• 36 real-data cases (pasilla): 0 false",
+                "   alarms, same bugs caught as simulated",
             ],
         ),
         (
@@ -346,7 +348,15 @@ def fig_flow() -> None:
 
     # --- lane B
     yb1, yb2 = 3.35, 1.35
-    _box(ax, 1.7, yb1, W, H, "Simulator\nreal-looking counts with\nKNOWN true DE genes", size=8.5)
+    _box(
+        ax,
+        1.7,
+        yb1,
+        W,
+        H,
+        "Seeds: simulator (KNOWN\ntrue DE genes) + real\npasilla counts",
+        size=8.5,
+    )
     _box(
         ax, 4.7, yb1, W, H, "Clean analysis\ntemplate A (dev)\ntemplate B (held-out test)", size=8.5
     )
@@ -363,7 +373,7 @@ def fig_flow() -> None:
     )
     _box(ax, 10.7, yb1, W, H, "Execute both twins\n(pydeseq2)\nsilent? how much harm?", size=8.5)
     _box(ax, 13.8, yb1, W + 0.3, H, "Hidden labels\nbug type · location\nmeasured effect", size=8.5)
-    _box(ax, 4.7, yb2, W, H, "Cases folder\n148 analyses\n(20 clean controls)", size=8.5)
+    _box(ax, 4.7, yb2, W, H, "Cases folder\n184 analyses\n(26 clean controls)", size=8.5)
     _box(
         ax,
         7.7,
@@ -516,8 +526,15 @@ def _key(lab) -> str:  # type: ignore[no-untyped-def]
     return f"{e.injector}:{e.variant}"
 
 
+REAL_TAG = "real:pasilla"
+
+
+def _sim_labels(bench: Path) -> dict:  # type: ignore[type-arg]
+    return {c: lab for c, lab in load_labels(bench).items() if REAL_TAG not in lab.tags}
+
+
 def fig_consequences(bench: Path) -> None:
-    labels = load_labels(bench)
+    labels = _sim_labels(bench)
     metrics = [
         (
             "jaccard_vs_clean",
@@ -595,10 +612,11 @@ def fig_consequences(bench: Path) -> None:
 
 
 def fig_detection(bench: Path, preds_path: Path) -> None:
-    labels = load_labels(bench)
+    labels = _sim_labels(bench)
     preds = load_predictions(preds_path)
     b_all = score(labels, preds, min_confidence=0.0)
     b_hi = score(labels, preds, min_confidence=0.5)
+    n_ctrl = sum(lab.is_control for lab in labels.values())
     names = {
         "missing_multiple_testing": "Raw p-value instead of FDR",
         "normalized_input_to_count_model": "Normalized counts into DESeq2",
@@ -633,11 +651,11 @@ def fig_detection(bench: Path, preds_path: Path) -> None:
     ax2.set_yticks([0, 1], ["all findings", "confident only"])
     ax2.set_ylim(1.5, -0.5)
     ax2.set_xlim(0, 0.5)
-    ax2.set_xlabel("False alarms: share of the 20 correct analyses flagged", fontsize=9)
+    ax2.set_xlabel(f"False alarms: share of the {n_ctrl} correct analyses flagged", fontsize=9)
     ax2.grid(axis="y", visible=False)
     _title(
         fig,
-        f"Rules-only results on the benchmark ({len(labels)} analyses)",
+        f"Rules-only results on the simulated cases ({len(labels)} analyses)",
         "Rules never catch a flipped contrast (no rule reads the README): that is where an LLM must prove itself. The weak swap signal finds every swap but flags correct analyses.",
     )
     fig.tight_layout()
@@ -646,7 +664,7 @@ def fig_detection(bench: Path, preds_path: Path) -> None:
 
 
 def fig_count_state(bench: Path) -> None:
-    labels = load_labels(bench)
+    labels = _sim_labels(bench)
     pts: dict[str, list[tuple[float, float]]] = {}
     for lab in labels.values():
         key = _key(lab)
@@ -733,7 +751,7 @@ def fig_count_state(bench: Path) -> None:
 
 
 def fig_sex_check(bench: Path) -> None:
-    labels = load_labels(bench)
+    labels = _sim_labels(bench)
     picks = {}
     for lab in sorted(labels.values(), key=lambda lab: lab.case_id):
         k = _key(lab)
@@ -908,9 +926,112 @@ def fig_depth(csv: Path) -> None:
     plt.close(fig)
 
 
+def fig_real(bench: Path, preds_path: Path) -> None:
+    """Real seeds (pasilla): consequence of each bug and whether the rules caught it."""
+    labels = {c: lab for c, lab in load_labels(bench).items() if REAL_TAG in lab.tags}
+    if not labels:
+        return
+    preds = load_predictions(preds_path)
+    rows = [
+        ("raw_pvalue_threshold:padj_to_pvalue", "Raw p-value instead of FDR", ORANGE),
+        (
+            "batch_term_dropped:drop_batch_term",
+            "Library-type term dropped\nfrom ~batch + condition",
+            GREEN,
+        ),
+        ("flipped_contrast:swap_levels", "Contrast flipped vs README", MAGENTA),
+        ("normalized_counts:cpm_rounded", "Normalized counts: CPM, rounded", BLUE),
+        ("normalized_counts:log2cpm_rounded", "Normalized counts: log2-CPM, rounded", BLUE),
+        ("normalized_counts:mor_rounded", "Normalized counts: DESeq2-normalized,\nrounded", BLUE),
+        ("sample_swap:sex_concordant", "One sample pair swapped\n(no sex column to check)", AQUA),
+    ]
+
+    def caught(cid: str, min_conf: float) -> bool:
+        return any(f.confidence >= min_conf for f in preds[cid].findings)
+
+    fig, ax = plt.subplots(figsize=(12.5, 6.4))
+    rng = np.random.default_rng(1)
+    for yi, (key, _name, color) in enumerate(rows):
+        cases = [(c, lab) for c, lab in labels.items() if not lab.is_control and _key(lab) == key]
+        xs = [lab.effect.jaccard_vs_clean or 0.0 for _, lab in cases]  # type: ignore[union-attr]
+        hit = [caught(c, 0.5) for c, _ in cases]
+        y = yi + rng.uniform(-0.16, 0.16, len(cases))
+        for x, yy, h in zip(xs, y, hit, strict=True):
+            ax.scatter(
+                x,
+                yy,
+                s=70,
+                facecolor=color if h else SURFACE,
+                edgecolor=color if not h else SURFACE,
+                linewidth=2 if not h else 1.2,
+                zorder=3,
+            )
+        n_hi = sum(hit)
+        n_lo = sum(caught(c, 0.0) for c, _ in cases)
+        note = f"rules: {n_hi}/{len(cases)}"
+        if n_lo > n_hi:
+            note += f"  ({n_lo}/{len(cases)} at low confidence 0.3)"
+        ax.text(1.08, yi, note, va="center", fontsize=9, color=TEXT)
+        if key.startswith("flipped"):
+            ax.text(
+                0.97,
+                yi + 0.36,
+                "same genes, every direction reversed",
+                ha="right",
+                fontsize=8,
+                color=TEXT2,
+                bbox={"facecolor": SURFACE, "edgecolor": "none", "pad": 1.5},
+            )
+        if key.startswith("sample_swap"):
+            ax.text(0.03, yi + 0.36, "581–1,551 significant genes → 0–1", fontsize=8, color=TEXT2)
+    ctrl = [c for c, lab in labels.items() if lab.is_control]
+    n_fa = sum(caught(c, 0.0) for c in ctrl)
+    yc = len(rows)
+    ax.text(
+        0.0,
+        yc,
+        f"No twin to compare with. Rules flagged {n_fa} of {len(ctrl)}, at any confidence.",
+        va="center",
+        fontsize=9,
+        color=TEXT2,
+    )
+    ax.axvline(0.8, color=TEXT2, linestyle=(0, (6, 4)), linewidth=1.5, zorder=1)
+    ax.text(0.79, -0.75, "consequential below 0.8", ha="right", fontsize=8, color=TEXT2)
+    ax.set_yticks(range(yc + 1), [r[1] for r in rows] + ["Correct analysis (control)"])
+    ax.set_ylim(yc + 0.6, -1)
+    ax.set_xlim(-0.03, 1.05)
+    ax.set_xlabel(
+        "Overlap with the correct analysis of the same data (Jaccard of significant genes; 1 = identical)",
+        fontsize=9,
+    )
+    ax.grid(axis="y", visible=False)
+    ax.scatter(
+        [], [], s=70, facecolor=TEXT2, edgecolor=SURFACE, label="caught by rules (confidence ≥ 0.5)"
+    )
+    ax.scatter([], [], s=70, facecolor=SURFACE, edgecolor=TEXT2, linewidth=2, label="missed")
+    ax.legend(loc="lower left", bbox_to_anchor=(0.0, 1.0), ncol=2, frameon=False, fontsize=9)
+    fig.text(
+        0.99,
+        -0.03,
+        "Real data: pasilla (Brooks et al. 2011), 7 Drosophila samples; 6 seeds = full data, one sample left out, or reads thinned. "
+        "Seeds share samples, so they are not independent.",
+        ha="right",
+        fontsize=8.5,
+        color=TEXT2,
+    )
+    _title(
+        fig,
+        "On real data the rules stay silent on correct analyses and catch the same bugs as in simulation",
+        "Flipped contrasts are still invisible to rules. A single swapped pair erases the whole result, and only a low-confidence check notices.",
+    )
+    fig.tight_layout()
+    fig.savefig(OUT / "09_real_data.png")
+    plt.close(fig)
+
+
 def main() -> None:
-    bench = Path(sys.argv[1] if len(sys.argv) > 1 else "benchmarks/bulk_de_v2")
-    preds = Path(sys.argv[2] if len(sys.argv) > 2 else "results/rules_v2.jsonl")
+    bench = Path(sys.argv[1] if len(sys.argv) > 1 else "benchmarks/bulk_de_v3")
+    preds = Path(sys.argv[2] if len(sys.argv) > 2 else "results/rules_v3.jsonl")
     OUT.mkdir(parents=True, exist_ok=True)
     fig_mindmap()
     fig_flow()
@@ -920,6 +1041,7 @@ def main() -> None:
     fig_count_state(bench)
     fig_sex_check(bench)
     fig_depth(Path("results/depth_experiment.csv"))
+    fig_real(bench, preds)
     print("\n".join(sorted(str(p) for p in OUT.glob("*.png"))))
 
 

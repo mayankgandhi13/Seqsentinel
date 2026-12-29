@@ -48,6 +48,13 @@ class DatasetSpec:
     # A; with treated_label="A" the correct contrast is A vs B (a hard negative for rules that
     # assume a fixed reference level).
     treated_label: str = "B"
+    # Clean design includes the batch factor ("~batch + condition"), as the DESeq2 vignette
+    # does for pasilla's library type.
+    batch_in_design: bool = False
+    # Real seeds: "simulated" or a real dataset name (see bench/real.py)
+    source: str = "simulated"
+    drop_samples: tuple[str, ...] = ()
+    thin: float = 1.0  # binomial read thinning for real seeds
     tags: tuple[str, ...] = field(default_factory=tuple)
 
 
@@ -57,6 +64,7 @@ class SimulatedDataset:
     counts: pd.DataFrame  # genes x samples, int
     metadata: pd.DataFrame  # index = sample_id; columns condition, sex, batch
     de_genes: list[str]
+    truth_known: bool = True  # False for real data: no DE ground truth
 
 
 def simulate(spec: DatasetSpec) -> SimulatedDataset:

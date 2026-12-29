@@ -51,7 +51,7 @@ def run_analysis(case_dir: Path, code_file: str, timeout: int = 600) -> RunResul
 def effect_of(
     run: RunResult,
     clean: RunResult | None,
-    truth: set[str],
+    truth: set[str] | None,
     universe: set[str] | None = None,
 ) -> Effect:
     if not run.ok:
@@ -60,8 +60,10 @@ def effect_of(
     sig = run.significant
     clean_sig = clean.significant if clean is not None else None
 
-    def fdr(s: set[str]) -> float:
-        return len(s - truth) / len(s) if s else 0.0
+    def fdr(s: set[str]) -> float | None:
+        if truth is None:
+            return None
+        return round(len(s - truth) / len(s), 4) if s else 0.0
 
     jac = None
     if clean_sig is not None:
@@ -71,8 +73,8 @@ def effect_of(
         ran_ok=True,
         n_significant=len(sig),
         jaccard_vs_clean=None if jac is None else round(jac, 4),
-        empirical_fdr=round(fdr(sig), 4),
-        clean_empirical_fdr=None if clean_sig is None else round(fdr(clean_sig), 4),
+        empirical_fdr=fdr(sig),
+        clean_empirical_fdr=None if clean_sig is None else fdr(clean_sig),
         recall_of_true_de=round(len(sig & truth) / len(truth), 4) if truth else None,
         n_significant_unrecognized_ids=None if universe is None else len(sig - universe),
         lfc_sign_agreement_vs_clean=_sign_agreement(run, clean),

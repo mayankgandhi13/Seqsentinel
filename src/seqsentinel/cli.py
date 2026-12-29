@@ -1,9 +1,10 @@
 """Command-line interface.
 
 seqsentinel check DIR [--llm {plain,code_agent,hybrid}] [--model M] [--json]
-seqsentinel bench build OUT [--execute] [--n-per-template N] [--seed S]
+seqsentinel bench build OUT [--execute] [--n-per-template N] [--seed S] [--real-data DIR]
 seqsentinel bench run BENCH --system SYSTEM --out PRED.jsonl [--model M] [--split S] [--limit N]
-seqsentinel bench score BENCH PRED.jsonl [PRED2.jsonl ...] [--split S] [--min-confidence C]
+seqsentinel bench score BENCH PRED.jsonl [PRED2.jsonl ...] [--split S] [--tag T|!T]
+    [--min-confidence C]
 """
 
 from __future__ import annotations
@@ -61,11 +62,13 @@ def cmd_check(a: argparse.Namespace) -> int:
 
 
 def cmd_build(a: argparse.Namespace) -> int:
-    from seqsentinel.bench.build import build, default_specs
+    from seqsentinel.bench.build import build, default_specs, real_specs
 
-    labels = build(
-        Path(a.out), default_specs(a.n_per_template, a.seed), execute=a.execute, seed=a.seed
-    )
+    specs = default_specs(a.n_per_template, a.seed)
+    real_dir = Path(a.real_data) if a.real_data else None
+    if real_dir is not None:
+        specs += real_specs(a.n_real_per_template, a.seed)
+    labels = build(Path(a.out), specs, execute=a.execute, seed=a.seed, real_dir=real_dir)
     print(
         f"built {len(labels)} cases ({sum(lab.is_control for lab in labels)} controls) in {a.out}"
     )
@@ -102,6 +105,7 @@ def cmd_score(a: argparse.Namespace) -> int:
                 preds,
                 system=f"{name} ({Path(p).name})",
                 split=a.split,
+                tag=a.tag,
                 min_confidence=a.min_confidence,
                 min_severity=Severity(a.min_severity),
             )
@@ -132,6 +136,11 @@ def main(argv: list[str] | None = None) -> int:
     bb.add_argument("--execute", action="store_true", help="run analyses to measure effects")
     bb.add_argument("--n-per-template", type=int, default=10)
     bb.add_argument("--seed", type=int, default=0)
+    bb.add_argument(
+        "--real-data",
+        help="directory from scripts/fetch_real_data.py; adds real (pasilla) seeds",
+    )
+    bb.add_argument("--n-real-per-template", type=int, default=3)
     bb.set_defaults(fn=cmd_build)
 
     br = bsub.add_parser("run")
@@ -150,6 +159,7 @@ def main(argv: list[str] | None = None) -> int:
     bs.add_argument("bench")
     bs.add_argument("predictions", nargs="+")
     bs.add_argument("--split")
+    bs.add_argument("--tag", help="only cases with this tag; prefix '!' to exclude it")
     bs.add_argument("--min-confidence", type=float, default=0.0)
     bs.add_argument("--min-severity", default="warning", choices=[s.value for s in Severity])
     bs.add_argument("--json", action="store_true")

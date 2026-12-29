@@ -7,3 +7,6 @@ __pycache__/
 benchmarks/*/
 !benchmarks/README.md
 results/raw/
+
+# Real datasets: fetched by scripts/fetch_real_data.py, not committed
+data/

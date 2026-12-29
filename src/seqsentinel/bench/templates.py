@@ -30,8 +30,8 @@ Goal: identify genes differentially expressed in treated (condition {treated}) r
 control (condition {control}) samples, controlling the false discovery rate at 5%. Positive
 log2 fold changes mean higher expression in treated samples.
 
-Input: gene-level raw read counts (featureCounts) and a sample sheet with condition, donor,
-sex and sequencing batch. Batches are balanced across conditions.
+Input: gene-level raw read counts and a sample sheet with {columns}.
+{batch_note}
 
 {design_note}
 """
@@ -157,18 +157,49 @@ TEMPLATES: dict[str, Template] = {
 }
 
 
+def design_formula(*, paired: bool = False, batch: bool = False) -> str:
+    terms = (["donor"] if paired else []) + (["batch"] if batch else []) + ["condition"]
+    return "~" + " + ".join(terms)
+
+
 def render(
-    t: Template, heatmap: bool, *, paired: bool = False, treated: str = "B", control: str = "A"
+    t: Template,
+    heatmap: bool,
+    *,
+    paired: bool = False,
+    batch: bool = False,
+    treated: str = "B",
+    control: str = "A",
 ) -> str:
     return t.source.format(
         heatmap=t.heatmap_block if heatmap else "",
-        design="~donor + condition" if paired else "~condition",
+        design=design_formula(paired=paired, batch=batch),
         treated=treated,
         control=control,
     )
 
 
 def render_readme(
-    t: Template, *, paired: bool = False, treated: str = "B", control: str = "A"
+    t: Template,
+    *,
+    paired: bool = False,
+    batch: bool = False,
+    treated: str = "B",
+    control: str = "A",
+    columns: tuple[str, ...] = ("condition", "donor", "sex", "batch"),
 ) -> str:
-    return t.readme.format(treated=treated, control=control, design_note=DESIGN_NOTES[paired])
+    names = {"batch": "sequencing batch" if not batch else "library type (batch)"}
+    cols = [names.get(c, c) for c in columns]
+    col_text = ", ".join(cols[:-1]) + " and " + cols[-1] if len(cols) > 1 else cols[0]
+    batch_note = (
+        "The batch column is a technical factor and is modelled in the design."
+        if batch
+        else "Batches are balanced across conditions."
+    )
+    return t.readme.format(
+        treated=treated,
+        control=control,
+        design_note=DESIGN_NOTES[paired],
+        columns=col_text,
+        batch_note=batch_note,
+    )

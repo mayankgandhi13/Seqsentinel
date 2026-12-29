@@ -119,11 +119,16 @@ def score(
     min_severity: Severity = Severity.WARNING,
     min_confidence: float = 0.0,
     split: str | None = None,
+    tag: str | None = None,
     silent_only: bool = True,
     seed: int = 0,
 ) -> Scoreboard:
+    """Score predictions. ``tag`` keeps cases carrying it; ``"!tag"`` keeps cases without it."""
     rng = np.random.default_rng(seed)
     cases = [lab for lab in labels.values() if split is None or lab.split == split]
+    if tag is not None:
+        want = not tag.startswith("!")
+        cases = [c for c in cases if (tag.lstrip("!") in c.tags) == want]
     excluded = [c for c in cases if silent_only and c.effect is not None and not c.effect.ran_ok]
     cases = [c for c in cases if c not in excluded]
 

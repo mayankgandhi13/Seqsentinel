@@ -22,6 +22,7 @@ import numpy as np
 
 from seqsentinel.bench.execute import effect_of, run_analysis
 from seqsentinel.bench.injectors import INJECTORS, CaseContext
+from seqsentinel.bench.real import real_dataset
 from seqsentinel.bench.simulate import DatasetSpec, SimulatedDataset, median_of_ratios_normalize
 from seqsentinel.bench.simulate import simulate as simulate_dataset
 from seqsentinel.bench.templates import TEMPLATES, Template, render, render_readme
@@ -71,15 +72,59 @@ def default_specs(n_per_template: int = 10, seed: int = 0) -> list[DatasetSpec]:
     return specs
 
 
+def make_dataset(spec: DatasetSpec, real_dir: Path | None) -> SimulatedDataset:
+    if spec.source == "simulated":
+        return simulate_dataset(spec)
+    if real_dir is None:
+        raise ValueError(f"{spec.dataset_id} needs real data; pass real_dir")
+    return real_dataset(spec, real_dir)
+
+
+def real_specs(n_per_template: int = 3, seed: int = 0) -> list[DatasetSpec]:
+    """pasilla seeds per template: full data, one sample left out, fewer reads (thinned)."""
+    variants: list[tuple[tuple[str, ...], float]] = [
+        ((), 1.0),
+        (("S01",), 1.0),
+        ((), 0.25),
+        (("S04",), 1.0),
+        ((), 0.5),
+    ]
+    specs = []
+    for ti, tname in enumerate(TEMPLATES):
+        for i in range(n_per_template):
+            drop, thin = variants[(i + 2 * ti) % len(variants)]
+            tags = ["real:pasilla", "batch_in_design"]
+            if thin < 1:
+                tags.append(f"thinned:{thin:g}")
+            if drop:
+                tags.append("subset")
+            specs.append(
+                DatasetSpec(
+                    dataset_id=f"{tname}R{i}",
+                    seed=seed * 1000 + 17 * ti + i,
+                    template=tname,
+                    source="pasilla",
+                    drop_samples=drop,
+                    thin=thin,
+                    batch_in_design=True,
+                    tags=tuple(tags),
+                )
+            )
+    return specs
+
+
 def materialize_clean(root: Path, t: Template, ds: SimulatedDataset) -> None:
     root.mkdir(parents=True, exist_ok=True)
     sp = ds.spec
     control = "A" if sp.treated_label == "B" else "B"
+    kw = dict(paired=sp.paired, batch=sp.batch_in_design)
     (root / t.code_file).write_text(
-        render(t, sp.heatmap_file, paired=sp.paired, treated=sp.treated_label, control=control)
+        render(t, sp.heatmap_file, **kw, treated=sp.treated_label, control=control)
     )
     (root / "README.md").write_text(
-        render_readme(t, paired=sp.paired, treated=sp.treated_label, control=control)
+        render_readme(
+            t, **kw, treated=sp.treated_label, control=control, columns=tuple(ds.metadata.columns)
+        )
     )
     counts = ds.counts if t.counts_orientation == "genes_x_samples" else ds.counts.T
     cp = root / t.counts_file
@@ -99,6 +144,7 @@ def build(
     *,
     execute: bool = False,
     seed: int = 0,
+    real_dir: Path | None = None,
 ) -> list[CaseLabel]:
     specs = specs or default_specs(seed=seed)
     rng = np.random.default_rng(seed + 1)
@@ -109,14 +155,14 @@ def build(
 
     for di, spec in enumerate(specs):
         t = TEMPLATES[spec.template]
-        ds = simulate_dataset(spec)
+        ds = make_dataset(spec, real_dir)
         truth_dir = out_dir / "truth"
         truth_dir.mkdir(parents=True, exist_ok=True)
         (truth_dir / f"{spec.dataset_id}.json").write_text(
             json.dumps(
                 {
                     "spec": asdict(spec),
-                    "de_genes": ds.de_genes,
+                    "de_genes": ds.de_genes if ds.truth_known else None,
                     "genes": [str(g) for g in ds.counts.index],
                 }
             )
@@ -180,7 +226,8 @@ def attach_effects(out_dir: Path, labels: list[CaseLabel]) -> None:
         by_ds.setdefault(lab.dataset_id, []).append(lab)
     for ds_id, labs in by_ds.items():
         tj = json.loads((out_dir / "truth" / f"{ds_id}.json").read_text())
-        truth, universe = set(tj["de_genes"]), set(tj["genes"])
+        truth = None if tj["de_genes"] is None else set(tj["de_genes"])
+        universe = set(tj["genes"])
         code_file = TEMPLATES[labs[0].template].code_file
         clean = next(lab for lab in labs if lab.is_control)
         clean_run = run_analysis(out_dir / "cases" / clean.case_id, code_file)

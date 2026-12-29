@@ -148,11 +148,41 @@ nor penalized. (Thresholds are a design choice to pre-register.)
   transcriptome equivalent), and CPM is computed against the full transcriptome. See docs/01
   §1.5 for why this matters.
 
-### Seeds: simulated now, real next
-The slice uses a negative-binomial simulator because it gives exact truth (DE genes) for
-consequence metrics. Next steps: (1) subsampled real count matrices (for example airway and
-pasilla; check licences and laptop size) with truth defined as "clean analysis output";
-(2) scanpy's bundled PBMC datasets for scRNA; (3) small BED/VCF slices for intervals.
+### Seeds: simulated and real (v3)
+The negative-binomial simulator gives exact truth (DE genes), so FDR and recall can be
+measured. Simulated data can still flatter detectors: its expression, dispersion and
+correlation structure are cleaner than real data. v3 adds **real seeds**.
+
+* **pasilla** (Brooks et al. 2011, *Genome Res*; the count table from the Bioconductor
+  `pasilla` data package, LGPL). It has 7 *Drosophila* S2-DRSC samples: 4 untreated and 3
+  pasilla knock-down. Library type is a real technical factor: single-read vs paired-end.
+  `scripts/fetch_real_data.py` downloads two files from the Bioconductor GitHub mirror at a
+  pinned commit and checks their sha256. `data/` is git-ignored.
+* Conventions (`seqsentinel/bench/real.py`):
+  * condition A = untreated, B = treated;
+  * `batch` = library type;
+  * one donor per sample;
+  * no sex column (cell line), so sex-based checks must stay silent.
+* The clean analysis uses `~batch + condition`, as the DESeq2 vignette does for these data.
+* Variation per seed: the full data, one sample left out (S01 or S04; IDs renumbered), or
+  seeded binomial read thinning to 25% or 50%. There are 3 seeds per template, so 6 seeds
+  in total.
+* **There is no DE truth**: `truth_known=False`, so FDR and recall are `None`. The
+  consequence is measured only against the clean twin: Jaccard, fold-change sign agreement
+  and renamed IDs.
+* New injector `batch_term_dropped` removes `batch +` from the design. On real data the clean
+  twin is `~batch + condition` on the *same* counts. This is the "fixed twin" the simulated
+  `unmodeled` variant lacks: it isolates the design error from the existence of the batch
+  effect.
+* `sample_swap` on sex-less data has only sex-concordant pairs, so it is expected to be
+  hard. `normalized_input_to_count_model` uses library-size CPM on real data. Real counts
+  are already the whole transcriptome, so the 20k-gene correction does not apply.
+* What real seeds test that simulation cannot:
+  * false alarms on correct analyses of real data;
+  * whether D-BAT-002, tuned on simulated dev data, transfers to a real technical factor.
+
+Next: airway (human, paired by cell line), scanpy's PBMC data for scRNA, and small BED/VCF
+slices for intervals.
 
 ### Fix correctness (planned)
 A fix is correct if applying it and re-running reproduces the clean twin's output (Jaccard ≥

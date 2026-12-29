@@ -28,6 +28,7 @@ from seqsentinel.bench.simulate import (
     SEX_GENES_F,
     SEX_GENES_M,
     SimulatedDataset,
+    cpm,
     median_of_ratios_normalize,
     transcriptome_cpm,
 )
@@ -83,12 +84,14 @@ class NormalizedCountsInjector:
 
     def apply(self, ctx: CaseContext, variant: str, rng: np.random.Generator) -> InjectedError:
         counts = read_counts(ctx)
+        # simulated genes are a subset of a transcriptome; real tables are the whole thing
+        to_cpm = cpm if ctx.dataset.spec.source != "simulated" else transcriptome_cpm
         if variant == "cpm_rounded":
-            new = transcriptome_cpm(counts).round()
+            new = to_cpm(counts).round()
         elif variant == "mor_rounded":
             new = median_of_ratios_normalize(counts).round()
         elif variant == "log2cpm_rounded":
-            new = (transcriptome_cpm(counts) + 1).apply(np.log2).round()
+            new = (to_cpm(counts) + 1).apply(np.log2).round()
         else:
             raise ValueError(variant)
         write_counts(ctx, new.astype(np.int64))
@@ -120,6 +123,8 @@ class SampleSwapInjector:
         a = m[m.condition == "A"]
         b = m[m.condition == "B"]
         want_diff = variant == "sex_discordant"
+        if "sex" not in m.columns:  # e.g. a cell line: no sex evidence, any pair is "concordant"
+            return [] if want_diff else [(str(x), str(y)) for x in a.index for y in b.index]
         return [
             (str(x), str(y))
             for x in a.index
@@ -374,6 +379,37 @@ class BatchInjector:
         )
 
 
+_BATCH_TERM = re.compile(r'(design="~[^"]*?)batch \+ ([^"]*")')
+
+
+class BatchTermDroppedInjector:
+    """Remove a real batch factor from a design that modelled it (``~batch + condition``)."""
+
+    name = "batch_term_dropped"
+    error_type = ErrorType.BATCH_CONFOUNDED_OR_UNMODELED
+    variants: tuple[str, ...] = ("drop_batch_term",)
+
+    def applicable(self, ctx: CaseContext, variant: str) -> bool:
+        return _find_line_re(ctx.root / ctx.template.code_file, _BATCH_TERM) is not None
+
+    def apply(self, ctx: CaseContext, variant: str, rng: np.random.Generator) -> InjectedError:
+        path = ctx.root / ctx.template.code_file
+        line = _find_line_re(path, _BATCH_TERM)
+        assert line is not None
+        path.write_text(_BATCH_TERM.sub(r"\1\2", path.read_text()))
+        return InjectedError(
+            error_type=self.error_type,
+            injector=self.name,
+            variant=variant,
+            visibility=Visibility.CODE_AND_DATA,
+            acceptable_locations=[
+                Location(file=ctx.template.code_file, line=line),
+                Location(file=ctx.template.metadata_file),
+            ],
+            description="Batch term removed from a design that needs it.",
+        )
+
+
 def _find_line_re(path: Path, pat: re.Pattern[str]) -> int | None:
     for i, ln in enumerate(path.read_text().splitlines(), start=1):
         if pat.search(ln):
@@ -396,4 +432,5 @@ INJECTORS: list[Injector] = [
     FlippedContrastInjector(),
     PairedIgnoredInjector(),
     BatchInjector(),
+    BatchTermDroppedInjector(),
 ]

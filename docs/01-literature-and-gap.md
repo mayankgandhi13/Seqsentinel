@@ -116,8 +116,18 @@ conclusions unchanged:
   per depth, 4 vs 4 samples). The excess is concentrated in highly expressed genes. Sex genes
   are not the cause. **Still unknown is whether this is a simulator artefact** (dispersions lie
   exactly on the trend, with no gene-to-gene scatter) **or pydeseq2 behaviour** at small n.
-  Next step: run R DESeq2 on the same counts, or add realistic dispersion scatter. Until
-  then, report FDR effects relative to the clean twin, not as absolute calibration claims.
+  **Real-data check: inconclusive** (`scripts/real_null_check.py`). The test splits
+  pasilla's 4 untreated samples 2 vs 2, with library type balanced, so no gene is truly DE.
+  The two possible splits disagree:
+  * the share of p < 0.001 is 0.0× expected on one split and 2.7× on the other (4.5× among
+    highly expressed genes);
+  * with 4 samples there is only 1 residual degree of freedom, and pydeseq2 itself warns
+    that its dispersion prior is poorly estimated there.
+
+  This neither confirms nor rules out pydeseq2 as the cause. Next step: run R DESeq2 on the
+  same counts (simulated and pasilla), or add realistic dispersion scatter to the simulator.
+  Until then, report FDR effects relative to the clean twin, not as absolute calibration
+  claims.
 
   **Ground truth has to include consequence, or the benchmark rewards flagging harmless
   deviations.**

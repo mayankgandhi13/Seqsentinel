@@ -9,7 +9,7 @@ not influence prompts, tools, thresholds or the scoring rules below.
 
 | Item | Value |
 |---|---|
-| Benchmark | `benchmarks/bulk_de_v2`, built with `seqsentinel bench build benchmarks/bulk_de_v2 --execute --seed 0` (code at the freeze commit) |
+| Benchmark | `benchmarks/bulk_de_v3`, built with `python scripts/fetch_real_data.py` then `seqsentinel bench build benchmarks/bulk_de_v3 --execute --seed 0 --real-data data/real` (code at the freeze commit; pasilla files checked by sha256) |
 | Development split | `dev` (template A). Prompt, tool and threshold work happens here only. |
 | Confirmatory split | `test` (template B, held out). Each system is run on it once per run seed. |
 | Systems | `rules`, `llm-plain`, `llm-code_agent`, `llm-hybrid`, plus the ablation `rules ∪ llm-plain` (union of predictions, no new calls) |
@@ -32,7 +32,12 @@ not influence prompts, tools, thresholds or the scoring rules below.
   * fold-change sign agreement < 0.5;
   * ≥ 1 significant gene with an unrecognizable ID.
 
-  Recall is reported on all positives and on the consequential subset.
+  Recall is reported on all positives and on the consequential subset. Real-seed cases
+  (pasilla, no DE truth) can qualify only through the criteria that need no truth: Jaccard,
+  sign agreement and renamed IDs.
+* **Simulated vs real seeds:** every metric is also reported separately for simulated and
+  real (pasilla) cases. The control false-alarm rate on real clean analyses is reported on its
+  own, because it is the main test of whether detectors stay quiet on realistic data.
 * **Pairwise comparisons:** paired bootstrap of recall differences on the same cases. A
   difference counts as supported if its 95% CI excludes 0.
 
@@ -59,7 +64,7 @@ whichever way it comes out.
 ## 4.4 Exclusions and failures
 
 * Cases where the planted bug crashes the analysis (non-silent) are excluded from the main
-  metrics and counted separately (v2: none expected).
+  metrics and counted separately.
 * API failures are retried up to 3 times. A case that still fails counts as "no findings"
   for that system. The number of such cases is reported.
 * No case is removed after seeing system outputs.
