@@ -23,8 +23,8 @@ Earlier results (`slice_v0_rules.md`, `slice_v1_rules.md`) came from builds with
 | sample_label_mismatch | 0.40 (sex-discordant only) | 0.40 | 0 / 0 |
 
 Control false-alarm rate: **0.00** on both splits at confidence ≥ 0.5. At confidence ≥ 0
-it is 0.50 (dev) and 0.30 (test). All of those alarms come from the weak correlation
-heuristic D-GRP-001; see "Problems found" below.
+it is 0.30 (dev) and 0.00 (test). All of those alarms come from the weak correlation
+heuristic D-GRP-001.
 
 ## Measured consequences (each case against its own clean twin)
 
@@ -65,23 +65,28 @@ to the "methodologically wrong but harmless here" column.
 
 ## Problems found (not yet fixed)
 
-1. **The swap heuristic D-GRP-001 misfires in paired designs.** It alarms on 6 of 8 paired
-   clean analyses, against 3 of 12 unpaired. In a paired design, each sample correlates with
-   its own donor's sample in the other condition. Planned fix: exclude same-donor samples
-   when comparing correlations.
+1. **Fixed: the swap heuristic D-GRP-001 misfired in paired designs.** It alarmed on 6 of 8
+   paired clean analyses, against 3 of 12 unpaired, because each sample correlates with its
+   own donor's sample in the other condition. Same-donor samples are now left out of the
+   comparison. Paired controls flagged: 6/8 → 0/8. Control false alarms at confidence ≥ 0:
+   dev 0.50 → 0.30, test 0.30 → 0.00. Swap recall at confidence ≥ 0 on test: 1.00 → 0.90 (one
+   same-sex swap no longer caught). No change at confidence ≥ 0.5. *Disclosure: the problem
+   was found by inspecting clean controls in both splits, the test split included. The fix
+   is structural (donor-aware comparison), not a tuned threshold, but test results for
+   D-GRP-001 are no longer fully blind.*
 2. **The clean pipeline's FDR is above nominal** (median 0.069, higher at depth). Open
    question; see docs/01 §1.5.
 3. **The unmodelled-batch consequence is measured against a clean twin without a batch
    effect.** A fixed twin on the same data (`~batch + condition`) would isolate the design
    error.
 
-## Full score tables
+## Full score tables (after the D-GRP-001 fix)
 
 ### split=dev, min confidence=0.0
 
 #### rules (rules_v2.jsonl)
 
-cases=74 (excluded non-silent: 0), controls=10, control false-alarm rate=0.50 [0.20, 0.80], mean cost=$0.0000, mean wall=0.03s
+cases=74 (excluded non-silent: 0), controls=10, control false-alarm rate=0.30 [0.00, 0.60], mean cost=$0.0000, mean wall=0.03s
 
 | error type | n+ | TP | FN | FP | precision [95% CI] | recall [95% CI] | F1 | localization |
 |---|---|---|---|---|---|---|---|---|
@@ -90,7 +95,7 @@ cases=74 (excluded non-silent: 0), controls=10, control false-alarm rate=0.50 [0
 | identifier_corruption | 10 | 10 | 0 | 0 | 1.00 [1.00, 1.00] | 1.00 [1.00, 1.00] | 1.00 | 1.00 |
 | missing_multiple_testing | 10 | 10 | 0 | 0 | 1.00 [1.00, 1.00] | 1.00 [1.00, 1.00] | 1.00 | 1.00 |
 | normalized_input_to_count_model | 10 | 10 | 0 | 0 | 1.00 [1.00, 1.00] | 1.00 [1.00, 1.00] | 1.00 | 1.00 |
-| sample_label_mismatch | 10 | 10 | 0 | 34 | 0.23 [0.11, 0.36] | 1.00 [1.00, 1.00] | 0.37 | 1.00 |
+| sample_label_mismatch | 10 | 10 | 0 | 21 | 0.32 [0.17, 0.50] | 1.00 [1.00, 1.00] | 0.49 | 1.00 |
 
 Recall by injection variant: batch_confounded_or_unmodeled:confounded=1.00, batch_confounded_or_unmodeled:unmodeled=1.00, design_mismatches_stated_goal:drop_donor_term=1.00, design_mismatches_stated_goal:swap_levels=0.00, identifier_corruption:excel_display=1.00, identifier_corruption:iso_date=1.00, missing_multiple_testing:padj_to_pvalue=1.00, normalized_input_to_count_model:cpm_rounded=1.00, normalized_input_to_count_model:log2cpm_rounded=1.00, normalized_input_to_count_model:mor_rounded=1.00, sample_label_mismatch:sex_concordant=1.00, sample_label_mismatch:sex_discordant=1.00
 
@@ -117,7 +122,7 @@ Recall by injection variant: batch_confounded_or_unmodeled:confounded=1.00, batc
 
 #### rules (rules_v2.jsonl)
 
-cases=74 (excluded non-silent: 0), controls=10, control false-alarm rate=0.30 [0.00, 0.60], mean cost=$0.0000, mean wall=0.08s
+cases=74 (excluded non-silent: 0), controls=10, control false-alarm rate=0.00 [0.00, 0.00], mean cost=$0.0000, mean wall=0.07s
 
 | error type | n+ | TP | FN | FP | precision [95% CI] | recall [95% CI] | F1 | localization |
 |---|---|---|---|---|---|---|---|---|
@@ -126,16 +131,16 @@ cases=74 (excluded non-silent: 0), controls=10, control false-alarm rate=0.30 [0
 | identifier_corruption | 10 | 10 | 0 | 0 | 1.00 [1.00, 1.00] | 1.00 [1.00, 1.00] | 1.00 | 1.00 |
 | missing_multiple_testing | 10 | 10 | 0 | 0 | 1.00 [1.00, 1.00] | 1.00 [1.00, 1.00] | 1.00 | 1.00 |
 | normalized_input_to_count_model | 10 | 10 | 0 | 0 | 1.00 [1.00, 1.00] | 1.00 [1.00, 1.00] | 1.00 | 1.00 |
-| sample_label_mismatch | 10 | 10 | 0 | 25 | 0.29 [0.14, 0.44] | 1.00 [1.00, 1.00] | 0.44 | 1.00 |
+| sample_label_mismatch | 10 | 9 | 1 | 4 | 0.69 [0.43, 0.92] | 0.90 [0.70, 1.00] | 0.78 | 1.00 |
 
-Recall by injection variant: batch_confounded_or_unmodeled:confounded=1.00, batch_confounded_or_unmodeled:unmodeled=0.80, design_mismatches_stated_goal:drop_donor_term=1.00, design_mismatches_stated_goal:swap_levels=0.00, identifier_corruption:excel_display=1.00, identifier_corruption:iso_date=1.00, missing_multiple_testing:padj_to_pvalue=1.00, normalized_input_to_count_model:cpm_rounded=1.00, normalized_input_to_count_model:log2cpm_rounded=1.00, normalized_input_to_count_model:mor_rounded=1.00, sample_label_mismatch:sex_concordant=1.00, sample_label_mismatch:sex_discordant=1.00
+Recall by injection variant: batch_confounded_or_unmodeled:confounded=1.00, batch_confounded_or_unmodeled:unmodeled=0.80, design_mismatches_stated_goal:drop_donor_term=1.00, design_mismatches_stated_goal:swap_levels=0.00, identifier_corruption:excel_display=1.00, identifier_corruption:iso_date=1.00, missing_multiple_testing:padj_to_pvalue=1.00, normalized_input_to_count_model:cpm_rounded=1.00, normalized_input_to_count_model:log2cpm_rounded=1.00, normalized_input_to_count_model:mor_rounded=1.00, sample_label_mismatch:sex_concordant=0.83, sample_label_mismatch:sex_discordant=1.00
 
 
 ### split=test, min confidence=0.5
 
 #### rules (rules_v2.jsonl)
 
-cases=74 (excluded non-silent: 0), controls=10, control false-alarm rate=0.00 [0.00, 0.00], mean cost=$0.0000, mean wall=0.08s
+cases=74 (excluded non-silent: 0), controls=10, control false-alarm rate=0.00 [0.00, 0.00], mean cost=$0.0000, mean wall=0.07s
 
 | error type | n+ | TP | FN | FP | precision [95% CI] | recall [95% CI] | F1 | localization |
 |---|---|---|---|---|---|---|---|---|

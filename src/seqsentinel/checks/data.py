@@ -227,12 +227,26 @@ class GroupOutlierResult:
         return asdict(self)
 
 
+def _pairing_labels(meta: pd.DataFrame, group_col: str) -> pd.Series | None:
+    """Donor/subject labels if some donor has samples in two or more groups, else None."""
+    for col in meta.columns:
+        if col.lower() not in PAIRING_COLUMN_NAMES:
+            continue
+        spans = meta.groupby(col)[group_col].nunique()
+        if (spans >= 2).any():
+            return meta[col].astype(str)
+    return None
+
+
 def group_correlation_outliers(
     mat_df: pd.DataFrame, meta: pd.DataFrame, group_col: str, *, n_top: int = 500
 ) -> GroupOutlierResult:
     """Flag samples that correlate better with another group than with their own.
 
     Weak evidence: biology with small effects produces this too. Reported at low confidence.
+    In a paired design each sample correlates with its own donor's sample in the other group,
+    so same-donor samples are left out of the comparison (otherwise most paired samples look
+    "closer to the other group"; v2 found 6 of 8 paired clean analyses flagged).
     """
     if group_col not in meta.columns:
         return GroupOutlierResult("not_applicable", f"no column {group_col!r}")
@@ -245,10 +259,16 @@ def group_correlation_outliers(
     top = logcpm.var(axis=1).sort_values(ascending=False).index[:n_top]
     corr = np.corrcoef(logcpm.loc[top].T.to_numpy())
     corr_df = pd.DataFrame(corr, index=shared, columns=shared)
+    donor = _pairing_labels(meta.loc[shared], group_col)
     out = GroupOutlierResult("ok", "every sample is closest to its own group")
     for s in shared:
         own = [t for t in shared if groups[t] == groups[s] and t != s]
         other = [t for t in shared if groups[t] != groups[s]]
+        if donor is not None:
+            own = [t for t in own if donor[t] != donor[s]]
+            other = [t for t in other if donor[t] != donor[s]]
+        if not own or not other:
+            continue
         margin = float(
             corr_df.loc[s, own].to_numpy().mean() - corr_df.loc[s, other].to_numpy().mean()
         )

@@ -118,3 +118,14 @@ def test_batch_effect_strength_separates_clean_from_shifted() -> None:
     genes = list(rng.choice(counts.index[:-6], 450, replace=False))
     counts.loc[genes, b2] = rng.poisson(counts.loc[genes, b2] * 2.0 ** rng.normal(0, 1.0, (450, 1)))
     assert batch_effect_strength(counts, ds.metadata, "condition").status == "strong"
+
+
+def test_correlation_check_ignores_same_donor_partner_in_paired_designs() -> None:
+    # Hard negative: strong donor effects make each sample resemble its own donor's sample in
+    # the other condition; that must not look like a label swap.
+    flagged = 0
+    for seed in range(4):
+        ds = simulate(DatasetSpec("p", seed=seed, template="A", n_per_group=4, paired=True))
+        res = group_correlation_outliers(ds.counts, ds.metadata, "condition")
+        flagged += res.status == "suspicious"
+    assert flagged == 0
