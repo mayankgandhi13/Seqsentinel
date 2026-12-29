@@ -109,10 +109,15 @@ conclusions unchanged:
   much milder than it is. v2 computes CPM against a 20k-gene transcriptome
   (`transcriptome_cpm`) and mixes depths of ~5M, ~20M and ~40M reads.
 
-  **Open question (unresolved):** the *correct* pipeline's empirical FDR rises above the
-  nominal 5% at depth (~0.10 at 15–37M; 0.07 in v1). This could be a simulator artefact (the
-  dispersion model) or a pydeseq2 behaviour. Investigate before interpreting FDR effects as
-  absolute numbers. Differences against the clean twin are still valid.
+  **Open question, partly resolved:** the *correct* pipeline's empirical FDR is above the
+  nominal 5% (median 0.069 in v2; ~0.10 at 15–37M reads). `scripts/null_calibration.py`
+  shows why. With no truly DE genes, pydeseq2's p-values are too small in the tail: the share
+  below 0.001 is 1.8× the expected rate at ~5M reads and 2.7× at ~47M (~15,000 null genes
+  per depth, 4 vs 4 samples). The excess is concentrated in highly expressed genes. Sex genes
+  are not the cause. **Still unknown is whether this is a simulator artefact** (dispersions lie
+  exactly on the trend, with no gene-to-gene scatter) **or pydeseq2 behaviour** at small n.
+  Next step: run R DESeq2 on the same counts, or add realistic dispersion scatter. Until
+  then, report FDR effects relative to the clean twin, not as absolute calibration claims.
 
   **Ground truth has to include consequence, or the benchmark rewards flagging harmless
   deviations.**

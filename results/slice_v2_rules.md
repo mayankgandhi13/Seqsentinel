@@ -74,8 +74,10 @@ to the "methodologically wrong but harmless here" column.
    was found by inspecting clean controls in both splits, the test split included. The fix
    is structural (donor-aware comparison), not a tuned threshold, but test results for
    D-GRP-001 are no longer fully blind.*
-2. **The clean pipeline's FDR is above nominal** (median 0.069, higher at depth). Open
-   question; see docs/01 §1.5.
+2. **The clean pipeline's FDR is above nominal** (median 0.069, higher at depth). Cause
+   located: pydeseq2 null p-values are anti-conservative in the tail in this simulator
+   (`scripts/null_calibration.py`; 1.8–2.7× at p < 0.001). Still unknown: simulator artefact
+   or pydeseq2. See docs/01 §1.5.
 3. **The unmodelled-batch consequence is measured against a clean twin without a batch
    effect.** A fixed twin on the same data (`~batch + condition`) would isolate the design
    error.
