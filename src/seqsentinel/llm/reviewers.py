@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from seqsentinel.bundle import AnalysisBundle
 from seqsentinel.llm.base import LLMClient, LLMResponse, ToolResult
 from seqsentinel.llm.tools import SUBMIT, Toolbox
-from seqsentinel.models import CheckReport, Finding
+from seqsentinel.models import CheckReport, Finding, Location
 from seqsentinel.taxonomy import describe_for_prompt
 
 SYSTEM_PROMPT = """You review bioinformatics analyses for silent scientific errors: problems \
@@ -38,21 +38,44 @@ def _numbered(text: str) -> str:
     return "\n".join(f"{i:5d}  {ln}" for i, ln in enumerate(text.splitlines(), start=1))
 
 
+_FINDING_KEYS = set(Finding.model_fields) - {"source"}
+_LOCATION_KEYS = set(Location.model_fields)
+
+
 def _parse_findings(raw: Any, source: str) -> tuple[list[Finding], str | None]:
+    """Turn submitted findings into ``Finding`` objects, repairing harmless shape slips.
+
+    Providers without strict schemas sometimes put ``file``/``line`` at the top of a finding
+    or add unknown keys. Those are moved into ``locations`` or dropped, and every repair is
+    noted in the returned error string, so no finding disappears silently. A finding that
+    still fails validation (e.g. an unknown error type) is dropped and noted.
+    """
     items = raw.get("findings", []) if isinstance(raw, dict) else raw
     out: list[Finding] = []
-    errors = []
-    for it in items or []:
+    notes: list[str] = []
+    for i, it in enumerate(items or []):
         try:
             it = dict(it)
-            it["locations"] = [
-                {k: v for k, v in loc.items() if v is not None} for loc in it.get("locations", [])
+            stray = {k: it.pop(k) for k in list(it) if k in _LOCATION_KEYS - _FINDING_KEYS}
+            locs = [
+                {k: v for k, v in dict(loc).items() if v is not None and k in _LOCATION_KEYS}
+                for loc in it.get("locations") or []
             ]
+            if stray.get("file"):
+                locs.append({k: v for k, v in stray.items() if v is not None})
+            if stray:
+                notes.append(f"finding {i}: moved {sorted(stray)} into locations")
+            unknown = sorted(k for k in it if k not in _FINDING_KEYS)
+            for k in unknown:
+                it.pop(k)
+            if unknown:
+                notes.append(f"finding {i}: dropped unknown keys {unknown}")
+            it["locations"] = locs
             it["confidence"] = min(1.0, max(0.0, float(it.get("confidence", 0.5))))
             out.append(Finding(**it, source=source))
         except (ValidationError, TypeError, ValueError) as e:
-            errors.append(str(e)[:200])
-    return out, ("; ".join(errors) or None)
+            notes.append(f"finding {i} dropped: {str(e)[:200]}")
+    return out, ("; ".join(notes) or None)
 
 
 class Reviewer:

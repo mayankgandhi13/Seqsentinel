@@ -106,3 +106,27 @@ def test_missing_submit_is_recorded_not_crashing(small_bench: Path) -> None:
         bundle, cid
     )
     assert rep.findings == [] and rep.error and "submit_findings" in rep.error
+
+
+def test_parser_repairs_shape_slips_and_says_so() -> None:
+    from seqsentinel.llm.reviewers import _parse_findings
+
+    raw = {
+        "findings": [
+            {  # file/line at the top level, plus an unknown key (seen from a non-strict provider)
+                "error_type": "missing_multiple_testing",
+                "message": "raw p-values",
+                "confidence": 0.9,
+                "file": "analysis.py",
+                "line": 30,
+                "column": 4,
+            },
+            {"error_type": "not_a_real_type", "message": "x"},
+        ]
+    }
+    found, note = _parse_findings(raw, "llm-test")
+    assert len(found) == 1
+    assert found[0].locations[0].file == "analysis.py" and found[0].locations[0].line == 30
+    assert note is not None
+    assert "moved ['file', 'line']" in note and "dropped unknown keys ['column']" in note
+    assert "finding 1 dropped" in note
