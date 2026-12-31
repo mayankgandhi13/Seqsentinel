@@ -43,6 +43,11 @@ class OpenAICompatClient:
     price_per_mtok: tuple[float, float] = (0.0, 0.0)
     max_retries: int = 6  # on 429 (rate limit) and 5xx (busy), with exponential backoff
     backoff_s: float = 5.0
+    # Client-side pacing: at least this many seconds between requests. Set it from the
+    # provider's requests-per-minute limit, so free-tier calls do not hit 429s (which can
+    # still count against the daily quota).
+    min_interval_s: float = 0.0
+    _last_request: float = field(default=-1e9, repr=False)
 
     def start(self, system: str, tools: list[ToolSpec]) -> _OpenAICompatSession:
         return _OpenAICompatSession(self, tools, [{"role": "system", "content": system}])
@@ -61,6 +66,10 @@ class OpenAICompatClient:
             method="POST",
         )
         for attempt in range(self.max_retries + 1):
+            wait = self._last_request + self.min_interval_s - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            self._last_request = time.monotonic()
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
                     out: dict[str, Any] = json.loads(resp.read())

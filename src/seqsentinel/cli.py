@@ -2,7 +2,7 @@
 
 seqsentinel check DIR [--llm {plain,code_agent,hybrid}] [--model M] [--json]
     LLM options (check and bench run): [--provider anthropic|openai-compat] [--base-url URL]
-    [--api-key-env VAR]. openai-compat with no --base-url = local Ollama (free).
+    [--api-key-env VAR] [--rpm N]. openai-compat with no --base-url = local Ollama (free).
 seqsentinel bench build OUT [--execute] [--n-per-template N] [--seed S] [--real-data DIR]
 seqsentinel bench run BENCH --system SYSTEM --out PRED.jsonl [--model M] [--split S] [--limit N]
 seqsentinel bench score BENCH PRED.jsonl [PRED2.jsonl ...] [--split S] [--tag T|!T]
@@ -30,7 +30,10 @@ def _client_factory(a: argparse.Namespace):  # type: ignore[no-untyped-def]
 
             model = a.model if a.model != DEFAULT_CLAUDE_MODEL else "qwen2.5-coder:7b"
             return OpenAICompatClient(
-                model=model, base_url=a.base_url or OLLAMA_URL, api_key_env=a.api_key_env
+                model=model,
+                base_url=a.base_url or OLLAMA_URL,
+                api_key_env=a.api_key_env,
+                min_interval_s=60.0 / a.rpm if a.rpm else 0.0,
             )
         from seqsentinel.llm.anthropic_client import AnthropicClient
 
@@ -53,6 +56,11 @@ def _add_llm_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--effort", default="high", help="Claude only")
     p.add_argument("--base-url", help="openai-compat endpoint (default: local Ollama)")
     p.add_argument("--api-key-env", help="openai-compat: env var holding the key, if needed")
+    p.add_argument(
+        "--rpm",
+        type=float,
+        help="openai-compat: max requests per minute to send (set below the provider's limit)",
+    )
 
 
 def cmd_check(a: argparse.Namespace) -> int:

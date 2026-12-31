@@ -246,3 +246,20 @@ def test_run_stops_on_quota_and_resumes_at_the_unfinished_case(
     assert run_system(small_bench, ok, out, limit=4) == 2  # only the two unfinished cases
     lines = [json.loads(ln) for ln in out.read_text().splitlines()]
     assert len(lines) == 4 and all(r["system"] == "llm-x" for r in lines)  # none recorded as error
+
+
+def test_pacing_spaces_requests(monkeypatch: pytest.MonkeyPatch) -> None:
+    import time as time_mod
+
+    slept: list[float] = []
+    monkeypatch.setattr(time_mod, "sleep", lambda s: slept.append(s))
+    httpd, calls = _serve([])
+    url = f"http://127.0.0.1:{httpd.server_port}/v1"
+    try:
+        client = OpenAICompatClient(model="m", base_url=url, min_interval_s=5.0)
+        client.start("s", []).send_user("a")
+        client.start("s", []).send_user("b")  # a new case reuses the client: still paced
+        assert calls["n"] == 2
+        assert len(slept) == 1 and 4.0 < slept[0] <= 5.0
+    finally:
+        httpd.shutdown()
