@@ -7,6 +7,9 @@ seqsentinel bench build OUT [--execute] [--n-per-template N] [--seed S] [--real-
 seqsentinel bench run BENCH --system SYSTEM --out PRED.jsonl [--model M] [--split S] [--limit N]
 seqsentinel bench score BENCH PRED.jsonl [PRED2.jsonl ...] [--split S] [--tag T|!T]
     [--min-confidence C]
+seqsentinel bench union A.jsonl B.jsonl --out OUT.jsonl
+seqsentinel bench analyze BENCH --rules R --plain P1,P2,P3 --code-agent C1,C2,C3
+    --hybrid H1,H2,H3 [--split test] [--out REPORT.md]
 """
 
 from __future__ import annotations
@@ -165,6 +168,43 @@ def cmd_score(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_union(a: argparse.Namespace) -> int:
+    from seqsentinel.bench.analysis import union_reports
+    from seqsentinel.bench.score import load_predictions
+
+    merged = union_reports(load_predictions(Path(a.a)), load_predictions(Path(a.b)), a.name)
+    Path(a.out).write_text("".join(r.model_dump_json() + "\n" for r in merged.values()))
+    print(f"wrote {len(merged)} merged reports to {a.out}")
+    return 0
+
+
+def cmd_analyze(a: argparse.Namespace) -> int:
+    from seqsentinel.bench.analysis import UNION, render_report, union_reports
+    from seqsentinel.bench.score import load_labels, load_predictions
+
+    def runs(spec: str) -> list[dict[str, CheckReport]]:
+        return [load_predictions(Path(p)) for p in spec.split(",") if p]
+
+    rules = runs(a.rules)
+    plain = runs(a.plain)
+    systems = {
+        "rules": rules,
+        "llm-plain": plain,
+        "llm-code_agent": runs(a.code_agent),
+        "llm-hybrid": runs(a.hybrid),
+        UNION: [union_reports(rules[0], p, UNION) for p in plain],
+    }
+    report = render_report(
+        load_labels(Path(a.bench)), systems, split=a.split, min_confidence=a.min_confidence
+    )
+    if a.out:
+        Path(a.out).write_text(report)
+        print(f"wrote {a.out}")
+    else:
+        print(report)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="seqsentinel")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -210,6 +250,24 @@ def main(argv: list[str] | None = None) -> int:
     bs.add_argument("--min-severity", default="warning", choices=[s.value for s in Severity])
     bs.add_argument("--json", action="store_true")
     bs.set_defaults(fn=cmd_score)
+
+    bu = bsub.add_parser("union", help="merge two prediction files (ablation, no new calls)")
+    bu.add_argument("a")
+    bu.add_argument("b")
+    bu.add_argument("--out", required=True)
+    bu.add_argument("--name", default="rules∪llm-plain")
+    bu.set_defaults(fn=cmd_union)
+
+    ba = bsub.add_parser("analyze", help="pre-registered analysis report (docs/04)")
+    ba.add_argument("bench")
+    ba.add_argument("--rules", required=True, help="rules predictions (one file)")
+    ba.add_argument("--plain", required=True, help="comma-separated run files")
+    ba.add_argument("--code-agent", required=True, help="comma-separated run files")
+    ba.add_argument("--hybrid", required=True, help="comma-separated run files")
+    ba.add_argument("--split", default="test")
+    ba.add_argument("--min-confidence", type=float, default=0.5)
+    ba.add_argument("--out")
+    ba.set_defaults(fn=cmd_analyze)
 
     args = p.parse_args(argv)
     return int(args.fn(args))
