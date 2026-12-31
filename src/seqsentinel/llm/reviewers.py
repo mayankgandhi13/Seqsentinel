@@ -130,5 +130,6 @@ class Reviewer:
         report.input_tokens += resp.input_tokens
         report.output_tokens += resp.output_tokens
         report.cost_usd += resp.cost_usd
+        report.llm_calls += 1
         if resp.served_model and resp.served_model not in report.served_models:
             report.served_models.append(resp.served_model)

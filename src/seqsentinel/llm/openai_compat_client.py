@@ -15,11 +15,19 @@ from __future__ import annotations
 
 import json
 import os
+import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Any
 
-from seqsentinel.llm.base import LLMResponse, ToolCall, ToolResult, ToolSpec
+from seqsentinel.llm.base import (
+    LLMResponse,
+    QuotaExhaustedError,
+    ToolCall,
+    ToolResult,
+    ToolSpec,
+)
 
 OLLAMA_URL = "http://localhost:11434/v1"
 
@@ -33,6 +41,8 @@ class OpenAICompatClient:
     max_tokens: int = 8000
     timeout_s: float = 600.0
     price_per_mtok: tuple[float, float] = (0.0, 0.0)
+    max_retries: int = 6  # on 429 (rate limit) and 5xx (busy), with exponential backoff
+    backoff_s: float = 5.0
 
     def start(self, system: str, tools: list[ToolSpec]) -> _OpenAICompatSession:
         return _OpenAICompatSession(self, tools, [{"role": "system", "content": system}])
@@ -50,9 +60,33 @@ class OpenAICompatClient:
             headers=headers,
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
-            out: dict[str, Any] = json.loads(resp.read())
-        return out
+        for attempt in range(self.max_retries + 1):
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                    out: dict[str, Any] = json.loads(resp.read())
+                return out
+            except urllib.error.HTTPError as e:
+                body = e.read().decode(errors="replace")
+                if e.code == 429 and _is_period_quota(body):
+                    raise QuotaExhaustedError(f"HTTP 429 from {self.base_url}: {body[:400]}") from e
+                retryable = e.code == 429 or e.code >= 500
+                if not retryable or attempt == self.max_retries:
+                    raise RuntimeError(f"HTTP {e.code} from {self.base_url}: {body[:300]}") from e
+                wait = self.backoff_s * 2**attempt
+                retry_after = e.headers.get("Retry-After") if e.headers else None
+                if retry_after and retry_after.isdigit():
+                    wait = max(wait, float(retry_after))
+                time.sleep(min(wait, 120.0))
+        raise AssertionError("unreachable")
+
+
+def _is_period_quota(body: str) -> bool:
+    """True when a 429 says a daily quota is used up (retrying within minutes cannot help).
+
+    A per-minute limit ("requests per minute") is not matched and is retried with backoff.
+    """
+    b = body.lower().replace(" ", "")
+    return "perday" in b or "dailylimit" in b
 
 
 @dataclass
@@ -103,6 +137,10 @@ class _OpenAICompatSession:
         usage = data.get("usage") or {}
         in_tok = int(usage.get("prompt_tokens") or 0)
         out_tok = int(usage.get("completion_tokens") or 0)
+        # some providers (e.g. Gemini) leave reasoning tokens out of completion_tokens
+        # but count them in total_tokens; output = everything that is not prompt
+        total = int(usage.get("total_tokens") or 0)
+        out_tok = max(out_tok, total - in_tok)
         p_in, p_out = self.cfg.price_per_mtok
         return LLMResponse(
             text=msg.get("content") or "",

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from seqsentinel.bundle import AnalysisBundle
 from seqsentinel.checks.engine import run_rules
-from seqsentinel.llm.base import LLMClient
+from seqsentinel.llm.base import LLMClient, QuotaExhaustedError
 from seqsentinel.llm.reviewers import Reviewer
 from seqsentinel.models import CaseLabel, CheckReport
 
@@ -64,6 +64,8 @@ def run_system(
                 continue
             try:
                 rep = system(AnalysisBundle.from_dir(bench_dir / "cases" / cid), cid)
+            except QuotaExhaustedError:
+                raise  # not a result: stop, and let a later rerun resume from this case
             except Exception as e:  # record failures instead of silently dropping cases
                 rep = CheckReport(analysis=cid, system="error", error=repr(e)[:500])
             fh.write(rep.model_dump_json() + "\n")

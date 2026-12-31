@@ -108,14 +108,27 @@ def cmd_build(a: argparse.Namespace) -> int:
 def cmd_run(a: argparse.Namespace) -> int:
     from seqsentinel.bench.score import load_labels
     from seqsentinel.bench.systems import make_system, run_system
+    from seqsentinel.llm.base import QuotaExhaustedError
 
     bench = Path(a.bench)
+    out = Path(a.out)
+    before = _count_lines(out)
     system = make_system(a.system, _client_factory(a))
-    n = run_system(
-        bench, system, Path(a.out), labels=load_labels(bench), split=a.split, limit=a.limit
-    )
-    print(f"wrote {n} new predictions to {a.out}")
+    try:
+        n = run_system(bench, system, out, labels=load_labels(bench), split=a.split, limit=a.limit)
+    except QuotaExhaustedError as e:
+        print(f"stopped: provider quota used up ({str(e)[:200]})")
+        print(
+            f"wrote {_count_lines(out) - before} new predictions to {out}; rerun the same command"
+        )
+        print("after the quota resets: finished cases are skipped.")
+        return 2
+    print(f"wrote {n} new predictions to {out}")
     return 0
+
+
+def _count_lines(path: Path) -> int:
+    return sum(1 for ln in path.read_text().splitlines() if ln.strip()) if path.exists() else 0
 
 
 def cmd_score(a: argparse.Namespace) -> int:

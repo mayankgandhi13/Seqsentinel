@@ -58,6 +58,12 @@ seqsentinel check path/to/analysis_dir --llm hybrid --provider openai-compat --m
 * Hosted endpoints work the same way: pass `--base-url` and
   `--api-key-env VAR_NAME`, the name of the environment variable that holds the key.
   The key itself never goes on the command line.
+* Free hosted tiers ration **requests per day**, and every model turn is one request
+  (recorded per case as `llm_calls`). A `plain` review is 1 request; agent modes take
+  several per case. When a daily quota runs out, `bench run` stops and does not record
+  the unfinished case. Rerun the same command after the reset and it resumes there.
+  Example on Gemini's free tier (its OpenAI-compatible endpoint):
+  `--provider openai-compat --base-url https://generativelanguage.googleapis.com/v1beta/openai --api-key-env GEMINI_API_KEY --model <model>`.
 * Results describe the model that ran (recorded per case in `served_models`). A small local
   model is a different baseline from a frontier model, so don't compare them as if they
   were the same system.

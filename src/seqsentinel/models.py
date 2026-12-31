@@ -78,6 +78,7 @@ class CheckReport(BaseModel):
     output_tokens: int = 0
     cost_usd: float = 0.0
     wall_seconds: float = 0.0
+    llm_calls: int = 0
     served_models: list[str] = Field(default_factory=list)
     error: str | None = None
 

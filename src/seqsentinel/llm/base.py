@@ -12,6 +12,14 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 
+class QuotaExhaustedError(RuntimeError):
+    """The provider's quota for the current period (e.g. a free tier's daily limit) is used up.
+
+    Benchmark runs stop on this instead of recording the case as failed, so the same command
+    can resume later from the first unfinished case.
+    """
+
+
 @dataclass(frozen=True)
 class ToolSpec:
     name: str
