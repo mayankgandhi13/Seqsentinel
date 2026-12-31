@@ -24,13 +24,17 @@ def rules_system(bundle: AnalysisBundle, case_id: str) -> CheckReport:
 
 
 def make_system(
-    name: str, client_factory: Callable[[], LLMClient] | None = None
+    name: str,
+    client_factory: Callable[[], LLMClient] | None = None,
+    transcript_dir: Path | None = None,
 ) -> Callable[[AnalysisBundle, str], CheckReport]:
     if name == "rules":
         return rules_system
     if not name.startswith("llm-") or client_factory is None:
         raise ValueError(f"unknown system {name!r} or missing LLM client")
-    reviewer = Reviewer(client_factory(), mode=name.removeprefix("llm-"))
+    reviewer = Reviewer(
+        client_factory(), mode=name.removeprefix("llm-"), transcript_dir=transcript_dir
+    )
     return reviewer.review
 
 
@@ -43,6 +47,7 @@ def run_system(
     split: str | None = None,
     limit: int | None = None,
     resume: bool = True,
+    only: set[str] | None = None,
 ) -> int:
     """Append one CheckReport per case. Resumable: skips cases already in ``out_path``."""
     done: set[str] = set()
@@ -55,6 +60,8 @@ def run_system(
     cases = sorted(p.name for p in (bench_dir / "cases").iterdir() if p.is_dir())
     if split and labels:
         cases = [c for c in cases if labels[c].split == split]
+    if only is not None:
+        cases = [c for c in cases if c in only]
     if limit:
         cases = cases[:limit]
     n = 0

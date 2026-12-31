@@ -13,10 +13,13 @@ not influence prompts, tools, thresholds or the scoring rules below.
 | Development split | `dev` (template A). Prompt, tool and threshold work happens here only. |
 | Confirmatory split | `test` (template B, held out). Each system is run on it once per run seed. |
 | Systems | `rules`, `llm-plain`, `llm-code_agent`, `llm-hybrid`, plus the ablation `rules ∪ llm-plain` (union of predictions, no new calls) |
-| Model and settings | **To decide before the freeze.** Option 1 (paid): `claude-opus-5-5`, adaptive thinking, effort `high`. Option 2 (free): a local open-weight model through `--provider openai-compat` (Ollama), recorded by exact tag and quantization, temperature 0. Either way: `max_turns=20`, the same system prompt and taxonomy text for every LLM system (`seqsentinel/llm/reviewers.py` at the freeze commit). Claims are about the named model only. The hypothesis thresholds below stay as written whichever model is chosen: a smaller model failing them is a valid result, not a reason to lower them. |
-| Runs | 3 runs per LLM system on the test split (to estimate run-to-run variance) |
+| Model | `gemini-3.5-flash-lite` (Google), through the Gemini API's OpenAI-compatible endpoint (`--provider openai-compat --base-url https://generativelanguage.googleapis.com/v1beta/openai`), on the free tier: billing is not enabled on the Google project. A hosted model can change behind its name, so the model name the API reports is stored for every case (`served_models`) and the run dates are reported. |
+| Settings | Temperature 1.0 and `reasoning_effort=high`. Google recommends temperature 1.0 for Gemini 3 models and warns that lower values can cause looping, and without `reasoning_effort` this model does no thinking at all. `max_tokens=32768` per request (thinking included), `max_turns=20` (at most 20 model responses per case; the tool results sent before the 20th carry a note asking for `submit_findings`), at most 12 requests per minute (`--rpm 12`). Every LLM system gets the same system prompt and taxonomy text (`seqsentinel/llm/reviewers.py` at the freeze commit). |
+| Claims | About this model with these settings only. The hypothesis thresholds below stay as written: a small model failing them is a valid result, not a reason to lower them. |
+| Runs | 3 runs per LLM system on the test split, one prediction file each (`results/test_gemini-3.5-flash-lite_<system>_run<k>.jsonl`). Order: run 1 of plain, code_agent and hybrid; then run 2; then run 3. The free tier allows 500 requests a day, so a run can take several days (4.5 covers quota stops). |
 | Primary alarm threshold | finding confidence ≥ 0.5, severity ≥ warning (also reported: confidence ≥ 0) |
-| Cost cap | stop and report if total API spend exceeds the amount agreed before the run |
+| Cost cap | $0: free tier only. If the free tier stops being available, stop and report. Continuing on a paid tier would need a dated amendment. |
+| Transcripts | The conversation of every LLM case (model text, tool calls, tool results) is saved for error analysis. Transcripts are not used for scoring. |
 
 ## 4.2 Metrics
 
@@ -61,13 +64,113 @@ not influence prompts, tools, thresholds or the scoring rules below.
 Each hypothesis is reported as supported, not supported or inconclusive (CI too wide),
 whichever way it comes out.
 
-## 4.4 Exclusions and failures
+## 4.4 How each hypothesis is decided
+
+`seqsentinel bench analyze` (code at the freeze commit: `seqsentinel/bench/analysis.py`)
+produces every verdict:
+
+```
+seqsentinel bench analyze benchmarks/bulk_de_v3 --rules results/rules_v3.jsonl \
+  --plain P1,P2,P3 --code-agent C1,C2,C3 --hybrid H1,H2,H3 \
+  --split test --out results/test_analysis.md
+```
+
+* **Population.** Detection claims (H1, H2, H3, H5, H6) are decided on the consequential
+  subset (4.2) plus all clean controls. All positives are reported as a secondary analysis.
+  H4 uses the clean controls.
+* **Case-level hit.** For a (case, planted error type) pair: the share of a system's runs with
+  at least one alarm of that type (severity ≥ warning, confidence ≥ 0.5). Rules are
+  deterministic and have one run. `rules ∪ llm-plain` is built once per plain run. For a
+  clean control: the share of runs with any alarm.
+* **Intervals.** A single rate (recall, false-alarm rate) gets a 95% Wilson score interval,
+  with n = number of cases and the mean case-level hit as the proportion. The percentile
+  bootstrap is not used for these verdicts because it collapses to a point when every case
+  agrees: 13 of 13 would read as [1.00, 1.00], where the Wilson interval is [0.77, 1.00]. A
+  difference between two systems on the same cases uses the paired bootstrap of 4.2 (2,000
+  draws, seed 0).
+* **Rules.** "≥ t" is supported if the interval's lower end is ≥ t, not supported if its
+  upper end is < t, and inconclusive otherwise; "< t" and "≤ t" mirror this. A hypothesis
+  with several parts is supported if every part is, not supported if any part is not, and
+  inconclusive otherwise.
+
+| | Decided as |
+|---|---|
+| H1 | For each LLM system: raw-p recall ≥ 0.9, and the paired difference (system − rules) does not have a lower end above 0. |
+| H2 | Paired difference (hybrid − plain) on data-visible positives ≥ 0.3. |
+| H3 | Rules recall on flipped contrasts is exactly 0, and hybrid and code_agent recall are each ≥ 0.5. |
+| H4 | Hybrid false-alarm rate ≤ rules' observed false-alarm rate on the same controls + 0.10. Rules are deterministic, so their rate is the fixed reference. |
+| H5 | Paired difference (hybrid − rules ∪ plain) on positives other than flipped contrasts. Not supported if its interval excludes 0 (a real difference, as in 4.2); supported if the interval lies within ±0.10; inconclusive otherwise. |
+| H6 | For every system: same-sex swap recall < 0.5. |
+
+**What the sample sizes allow**, worked out from the labels before any test run. The
+test-split counts in the consequential subset are: raw-p 13; data-visible 21 (27 among all
+positives); flipped contrasts 13; same-sex swaps 9; other positives 57 (66); clean controls
+13. Hits are mean hits over runs.
+
+* H1 cannot be supported: 13 of 13 gives [0.77, 1.00]. It is refuted for a system with 9.33
+  or fewer hits out of 13.
+* H4 cannot be supported: no alarms on 13 controls gives [0.00, 0.23]. With rules at 0, it
+  is refuted at 3.67 or more alarms out of 13.
+* H3 needs at least 10.33 of 13 hits for hybrid and for code_agent; 2.67 or fewer refutes it.
+* H6 needs at most 1.33 of 9 hits for every system; 7.67 or more refutes it.
+
+H1 and H4 stay as written, and their point estimates are reported. Confirming them would
+take a larger benchmark: for a ≤ 0.10 false-alarm bound, at least 35 controls with no alarms.
+
+## 4.5 Exclusions and failures
 
 * Cases where the planted bug crashes the analysis (non-silent) are excluded from the main
   metrics and counted separately.
-* API failures are retried up to 3 times. A case that still fails counts as "no findings"
-  for that system. The number of such cases is reported.
+* Transient API errors (HTTP 429 per-minute limits, 5xx) are retried up to 6 times with
+  exponential backoff, honouring Retry-After. A case that still fails counts as "no
+  findings" for that system. The number of such cases is reported.
+* When the free tier's daily request limit is reached, the run stops without recording that
+  case and resumes at it once the limit resets. This is not a failure.
+* A conversation that ends without a `submit_findings` call (including output cut off at
+  `max_tokens`) counts as "no findings" and is reported.
+* Harmless shape slips in findings are repaired: location fields at the top of a finding or
+  locations written as text are moved into `locations`, and unknown keys are dropped. A
+  finding that still does not validate is dropped. Repairs and drops are counted and
+  reported.
+* Before the analysis, every run must contain every test case (`bench analyze` reports
+  missing case-runs).
 * No case is removed after seeing system outputs.
+
+## 4.6 Development history (disclosed before the freeze)
+
+Everything below happened on the dev split or before any LLM run. No LLM system has seen a
+test case.
+
+* **Rules.** Results on all of v3, both splits, were computed and seen before this freeze
+  (`results/rules_v3.jsonl`, `results/slice_v3_rules.md`). No rule, taxonomy text or system
+  prompt has changed since the v3 commit (73a8113).
+* **Smoke tests (dev).** gemini-3.6-flash, hybrid, 1 case (then stopped by its 20 requests a
+  day); gemini-3.5-flash-lite, hybrid, 5 cases.
+* **Dev pass 1** (temperature 0, no thinking): hybrid 25 cases, plain 25, code_agent 10
+  (`results/dev_gemini-3.5-flash-lite_{hybrid,plain,code_agent}.jsonl`; notes in
+  `results/dev_gemini_notes.md`).
+* **Changes made after seeing dev output.** All are engineering; no prompt, tool or
+  threshold text changed:
+  * the findings parser repairs shape slips instead of dropping findings (one control lost
+    its findings to a misplaced `file` key, and one plain finding was lost to a location
+    written as text);
+  * the run stops on the daily quota, and requests are paced;
+  * per-case transcripts;
+  * a last-turn note asking for `submit_findings` (one hybrid case needed 19 of its 20
+    turns), and a fix for a loop bug that sent one extra, uncounted request after the last
+    turn;
+  * temperature 1.0 and `reasoning_effort=high`: transcripts showed no thinking tokens at
+    all, and Google recommends temperature 1.0 for Gemini 3 models.
+* **Dev pass 2** (final settings): plain 10 cases, code_agent 5, hybrid 6
+  (`results/dev_gemini-3.5-flash-lite_think_{plain,code_agent,hybrid}.jsonl`). Requests per
+  case: plain 1, code_agent 5.4, hybrid 11.5 (8–19), so the test runs need about 4,900
+  requests, about 10 days of the free tier. The location-in-evidence repair was added after
+  this pass, so two of its plain findings were dropped.
+* **Run-to-run noise.** Re-running code_agent on one dev case at temperature 0 changed its
+  result: it missed a raw-p bug, then found it. Single runs are noisy, which is why there are
+  3 runs.
+* **Order of writing.** The rules in 4.4 (Wilson intervals, the H4 reference, the H5 order)
+  were written after dev pass 1. They do not use its outcomes, but the order is stated here.
 
 ## Amendments
 

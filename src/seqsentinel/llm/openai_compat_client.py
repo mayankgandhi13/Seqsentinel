@@ -38,6 +38,8 @@ class OpenAICompatClient:
     base_url: str = OLLAMA_URL
     api_key_env: str | None = None  # name of the env var holding the key, if one is needed
     temperature: float = 0.0
+    # sent only when set; e.g. Gemini thinks only when asked ("none" .. "high")
+    reasoning_effort: str | None = None
     max_tokens: int = 8000
     timeout_s: float = 600.0
     price_per_mtok: tuple[float, float] = (0.0, 0.0)
@@ -111,6 +113,8 @@ class _OpenAICompatSession:
             "temperature": self.cfg.temperature,
             "max_tokens": self.cfg.max_tokens,
         }
+        if self.cfg.reasoning_effort:
+            payload["reasoning_effort"] = self.cfg.reasoning_effort
         if self.tools:
             payload["tools"] = [
                 {
@@ -130,7 +134,9 @@ class _OpenAICompatSession:
         # keep the assistant turn as sent, so tool results can refer to its call ids
         turn: dict[str, Any] = {"role": "assistant", "content": msg.get("content") or ""}
         if raw_calls:
-            turn["tool_calls"] = raw_calls
+            turn["tool_calls"] = raw_calls  # as sent, with any extra_content (thought signatures)
+        if msg.get("extra_content"):
+            turn["extra_content"] = msg["extra_content"]
         self.messages.append(turn)
         calls = []
         for i, c in enumerate(raw_calls):

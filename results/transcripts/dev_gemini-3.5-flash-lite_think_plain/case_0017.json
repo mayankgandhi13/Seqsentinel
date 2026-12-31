@@ -1,0 +1,57 @@
+{
+ "analysis": "case_0017",
+ "mode": "plain",
+ "turns": [
+  {
+   "role": "user",
+   "text": "Review this analysis.\n\n## README.md\n# Differential expression: treated (B) vs control (A)\n\nGoal: identify genes differentially expressed in treated (condition B) relative to\ncontrol (condition A) samples, controlling the false discovery rate at 5%. Positive\nlog2 fold changes mean higher expression in treated samples.\n\nInput: gene-level raw read counts and a sample sheet with condition, donor, sex and sequencing batch.\nBatches are balanced across conditions.\n\nDesign: independent samples, one per donor.\n\n\n## analysis.py\n    1  \"\"\"Differential expression: treated (B) vs control (A).\"\"\"\n    2  from pathlib import Path\n    3  \n    4  import numpy as np\n    5  import pandas as pd\n    6  from pydeseq2.dds import DeseqDataSet\n    7  from pydeseq2.ds import DeseqStats\n    8  \n    9  out = Path(\"outputs\")\n   10  out.mkdir(exist_ok=True)\n   11  \n   12  counts = pd.read_csv(\"counts.csv\", index_col=0)  # genes x samples\n   13  metadata = pd.read_csv(\"metadata.csv\", index_col=0)\n   14  \n   15  # keep genes with at least 10 reads in total\n   16  counts = counts[counts.sum(axis=1) >= 10]\n   17  counts = counts.T\n   18  metadata = metadata.loc[counts.index]\n   19  \n   20  dds = DeseqDataSet(counts=counts, metadata=metadata, design=\"~condition\", quiet=True)\n   21  dds.deseq2()\n   22  stats = DeseqStats(dds, contrast=[\"condition\", \"B\", \"A\"], quiet=True)\n   23  stats.summary()\n   24  res = stats.results_df\n   25  \n   26  # for the volcano plot\n   27  res[\"neg_log10_p\"] = -np.log10(res[\"pvalue\"])\n   28  res.to_csv(out / \"de_results.csv\")\n   29  \n   30  sig = res[res[\"padj\"] < 0.05]\n   31  sig.index.to_series().to_csv(out / \"significant_genes.txt\", index=False, header=False)\n   32  print(f\"{len(sig)} significant genes\")\n\nData files present (contents not shown): counts.csv, metadata.csv"
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "name": "submit_findings",
+     "input": {
+      "findings": [
+       {
+        "severity": "warning",
+        "confidence": 0.95,
+        "error_type": "batch_confounded_or_unmodeled",
+        "locations": [
+         {
+          "line": 20,
+          "file": "analysis.py",
+          "entity": "design"
+         }
+        ],
+        "message": "The sample sheet includes sequencing batch (and sex) as covariates, but the PyDESeq2 design formula only includes condition (~condition), leaving known technical batch variance unmodeled.",
+        "suggested_fix": "Include sequencing batch in the design formula, e.g., design=\"~batch + condition\" (and include sex if appropriate).",
+        "evidence": [
+         {
+          "entity": "sequencing batch",
+          "file": "README.md",
+          "line": 9
+         },
+         {
+          "file": "analysis.py",
+          "entity": "design=\"~condition\"",
+          "line": 20
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "stop_reason": "tool_calls",
+   "input_tokens": 1591,
+   "output_tokens": 4073
+  },
+  {
+   "role": "tool",
+   "content": "received",
+   "is_error": false
+  }
+ ]
+}

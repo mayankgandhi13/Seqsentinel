@@ -62,8 +62,13 @@ seqsentinel check path/to/analysis_dir --llm hybrid --provider openai-compat --m
   (recorded per case as `llm_calls`). A `plain` review is 1 request; agent modes take
   several per case. When a daily quota runs out, `bench run` stops and does not record
   the unfinished case. Rerun the same command after the reset and it resumes there.
-  Example on Gemini's free tier (its OpenAI-compatible endpoint):
-  `--provider openai-compat --base-url https://generativelanguage.googleapis.com/v1beta/openai --api-key-env GEMINI_API_KEY --model <model>`.
+  Use `--rpm` to stay under a per-minute limit. The settings pre-registered for the test
+  split (docs/04), on Gemini's free tier through its OpenAI-compatible endpoint:
+  `--provider openai-compat --base-url https://generativelanguage.googleapis.com/v1beta/openai --api-key-env GEMINI_API_KEY --model gemini-3.5-flash-lite --rpm 12 --temperature 1.0 --reasoning-effort high --max-tokens 32768`.
+  Gemini 3 models do no thinking unless `--reasoning-effort` is set, and Google recommends
+  temperature 1.0 for them.
+* `bench run --transcripts DIR` saves each LLM case's conversation (model text, tool calls,
+  tool results) as JSON, for error analysis. `--cases a,b` runs only the named cases.
 * Results describe the model that ran (recorded per case in `served_models`). A small local
   model is a different baseline from a frontier model, so don't compare them as if they
   were the same system.

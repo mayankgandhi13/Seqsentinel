@@ -7,7 +7,9 @@ in what they can see/do. That keeps the comparison about *information and tools*
 from __future__ import annotations
 
 import json
+import re
 import time
+from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
@@ -38,8 +40,38 @@ def _numbered(text: str) -> str:
     return "\n".join(f"{i:5d}  {ln}" for i, ln in enumerate(text.splitlines(), start=1))
 
 
+def _log_response(resp: LLMResponse) -> dict[str, Any]:
+    return {
+        "role": "assistant",
+        "text": resp.text,
+        "tool_calls": [{"name": c.name, "input": c.input} for c in resp.tool_calls],
+        "stop_reason": resp.stop_reason,
+        "input_tokens": resp.input_tokens,
+        "output_tokens": resp.output_tokens,
+    }
+
+
 _FINDING_KEYS = set(Finding.model_fields) - {"source"}
 _LOCATION_KEYS = set(Location.model_fields)
+
+
+LAST_TURN_NOTE = (
+    "\n\n[harness] Turn limit: this is your last turn. "
+    "Call submit_findings now with what you have found."
+)
+
+
+def _location_from_text(text: str) -> dict[str, Any] | None:
+    """'analysis.py', 'analysis.py:20' or 'analysis.py:20-24' -> a location dict."""
+    m = re.fullmatch(r"\s*([^\s:]+)(?::(\d+)(?:-(\d+))?)?\s*", text)
+    if not m:
+        return None
+    loc: dict[str, Any] = {"file": m.group(1)}
+    if m.group(2):
+        loc["line"] = int(m.group(2))
+    if m.group(3):
+        loc["line_end"] = int(m.group(3))
+    return loc
 
 
 def _parse_findings(raw: Any, source: str) -> tuple[list[Finding], str | None]:
@@ -57,10 +89,39 @@ def _parse_findings(raw: Any, source: str) -> tuple[list[Finding], str | None]:
         try:
             it = dict(it)
             stray = {k: it.pop(k) for k in list(it) if k in _LOCATION_KEYS - _FINDING_KEYS}
-            locs = [
-                {k: v for k, v in dict(loc).items() if v is not None and k in _LOCATION_KEYS}
-                for loc in it.get("locations") or []
-            ]
+            raw_locs = it.get("locations") or []
+            if isinstance(raw_locs, (str, dict)):
+                raw_locs = [raw_locs]
+            locs = []
+            for loc in raw_locs:
+                if isinstance(loc, str):
+                    parsed = _location_from_text(loc)
+                    notes.append(f"finding {i}: parsed text location {loc[:60]!r}")
+                    if parsed:
+                        locs.append(parsed)
+                    continue
+                locs.append(
+                    {k: v for k, v in dict(loc).items() if v is not None and k in _LOCATION_KEYS}
+                )
+            ev = it.get("evidence")
+            if ev is not None:
+                ev_items = ev if isinstance(ev, list) else [ev]
+                kept: list[str] = []
+                for e in ev_items:
+                    if isinstance(e, str):
+                        kept.append(e)
+                    elif isinstance(e, dict) and e.get("file") and set(e) <= _LOCATION_KEYS:
+                        locs.append({k: v for k, v in e.items() if v is not None})
+                        notes.append(f"finding {i}: moved a location out of evidence")
+                    else:
+                        kept.append(json.dumps(e))
+                        notes.append(f"finding {i}: evidence item turned into text")
+                it["evidence"] = kept
+            if isinstance(it.get("suggested_fix"), list):
+                it["suggested_fix"] = "\n".join(map(str, it["suggested_fix"]))
+            for key in ("severity", "error_type"):
+                if isinstance(it.get(key), str):
+                    it[key] = it[key].strip().lower()
             if stray.get("file"):
                 locs.append({k: v for k, v in stray.items() if v is not None})
             if stray:
@@ -86,12 +147,33 @@ class Reviewer:
     * ``hybrid``     - may read data and run seqsentinel's code/data checks (system d)
     """
 
-    def __init__(self, client: LLMClient, mode: str, max_turns: int = 20) -> None:
+    def __init__(
+        self,
+        client: LLMClient,
+        mode: str,
+        max_turns: int = 20,
+        transcript_dir: Path | None = None,
+    ) -> None:
         if mode not in {"plain", "code_agent", "hybrid"}:
             raise ValueError(mode)
         self.client, self.mode, self.max_turns = client, mode, max_turns
+        self.transcript_dir = transcript_dir
 
     def review(self, bundle: AnalysisBundle, analysis_id: str) -> CheckReport:
+        log: list[dict[str, Any]] = []
+        try:
+            return self._review(bundle, analysis_id, log)
+        finally:
+            if self.transcript_dir is not None:
+                self.transcript_dir.mkdir(parents=True, exist_ok=True)
+                name = Path(analysis_id).name or "analysis"
+                (self.transcript_dir / f"{name}.json").write_text(
+                    json.dumps({"analysis": analysis_id, "mode": self.mode, "turns": log}, indent=1)
+                )
+
+    def _review(
+        self, bundle: AnalysisBundle, analysis_id: str, log: list[dict[str, Any]]
+    ) -> CheckReport:
         t0 = time.time()
         report = CheckReport(analysis=analysis_id, system=f"llm-{self.mode}")
         system = SYSTEM_PROMPT.format(taxonomy=describe_for_prompt("bulk_rnaseq_de"))
@@ -116,10 +198,13 @@ class Reviewer:
         session = self.client.start(system, tools)
         handlers = toolbox.handlers() if toolbox else {}
 
+        log.append({"role": "user", "text": prompt})
         resp = session.send_user(prompt)
         submitted = False
-        for _ in range(self.max_turns):
+        # ``turn`` counts model responses; at most ``max_turns`` are requested
+        for turn in range(1, self.max_turns + 1):
             self._account(report, resp)
+            log.append(_log_response(resp))
             if not resp.tool_calls:
                 break
             results = []
@@ -134,7 +219,15 @@ class Reviewer:
                     results.append(ToolResult(call.id, handlers[call.name](call.input)[:20000]))
                 except Exception as e:  # tool errors go back to the model
                     results.append(ToolResult(call.id, f"error: {e}", is_error=True))
-            if submitted:
+            if not submitted and turn == self.max_turns - 1 and results:
+                # the next response is the last one allowed: ask for the submission
+                last = results[-1]
+                results[-1] = ToolResult(last.call_id, last.content + LAST_TURN_NOTE, last.is_error)
+            log += [
+                {"role": "tool", "content": r.content[:4000], "is_error": r.is_error}
+                for r in results
+            ]
+            if submitted or turn == self.max_turns:
                 break
             resp = session.send_tool_results(results)
         if not submitted:

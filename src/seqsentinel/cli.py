@@ -37,6 +37,9 @@ def _client_factory(a: argparse.Namespace):  # type: ignore[no-untyped-def]
                 base_url=a.base_url or OLLAMA_URL,
                 api_key_env=a.api_key_env,
                 min_interval_s=60.0 / a.rpm if a.rpm else 0.0,
+                temperature=a.temperature if a.temperature is not None else 0.0,
+                reasoning_effort=a.reasoning_effort,
+                max_tokens=a.max_tokens,
             )
         from seqsentinel.llm.anthropic_client import AnthropicClient
 
@@ -63,6 +66,18 @@ def _add_llm_args(p: argparse.ArgumentParser) -> None:
         "--rpm",
         type=float,
         help="openai-compat: max requests per minute to send (set below the provider's limit)",
+    )
+    p.add_argument("--temperature", type=float, help="openai-compat: sampling temperature (0)")
+    p.add_argument(
+        "--reasoning-effort",
+        help="openai-compat: thinking level to request (e.g. Gemini: none/low/medium/high); "
+        "not sent by default",
+    )
+    p.add_argument(
+        "--max-tokens",
+        type=int,
+        default=8000,
+        help="openai-compat: output cap per request, thinking tokens included",
     )
 
 
@@ -124,9 +139,18 @@ def cmd_run(a: argparse.Namespace) -> int:
     bench = Path(a.bench)
     out = Path(a.out)
     before = _count_lines(out)
-    system = make_system(a.system, _client_factory(a))
+    transcripts = Path(a.transcripts) if a.transcripts else None
+    system = make_system(a.system, _client_factory(a), transcripts)
     try:
-        n = run_system(bench, system, out, labels=load_labels(bench), split=a.split, limit=a.limit)
+        n = run_system(
+            bench,
+            system,
+            out,
+            labels=load_labels(bench),
+            split=a.split,
+            limit=a.limit,
+            only=set(a.cases.split(",")) if a.cases else None,
+        )
     except QuotaExhaustedError as e:
         print(f"stopped: provider quota used up ({str(e)[:200]})")
         print(
@@ -239,6 +263,8 @@ def main(argv: list[str] | None = None) -> int:
     _add_llm_args(br)
     br.add_argument("--split")
     br.add_argument("--limit", type=int)
+    br.add_argument("--cases", help="comma-separated case ids to run (default: all in the split)")
+    br.add_argument("--transcripts", help="directory for one JSON transcript per LLM case")
     br.set_defaults(fn=cmd_run)
 
     bs = bsub.add_parser("score")

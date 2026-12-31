@@ -110,6 +110,7 @@ def test_code_agent_round_trip(small_bench: Path, server: Any) -> None:
     assert first["messages"][0]["role"] == "system"
     assert first["tools"][0]["type"] == "function"
     assert first["temperature"] == 0.0
+    assert "reasoning_effort" not in first  # only sent when asked for
     tool_msg = second["messages"][-1]
     assert tool_msg["role"] == "tool" and tool_msg["tool_call_id"] == "c1"
     assert "de_analysis.py" in tool_msg["content"] or "code" in tool_msg["content"]
@@ -263,3 +264,13 @@ def test_pacing_spaces_requests(monkeypatch: pytest.MonkeyPatch) -> None:
         assert len(slept) == 1 and 4.0 < slept[0] <= 5.0
     finally:
         httpd.shutdown()
+
+
+def test_reasoning_effort_and_temperature_are_sent_when_set(small_bench: Path, server: Any) -> None:
+    url, requests, _ = server
+    client = OpenAICompatClient(
+        model="m", base_url=url, temperature=1.0, reasoning_effort="high", max_tokens=32768
+    )
+    Reviewer(client, "code_agent").review(AnalysisBundle.from_dir(_mtc_case(small_bench)), "x")
+    assert requests[0]["reasoning_effort"] == "high"
+    assert requests[0]["temperature"] == 1.0 and requests[0]["max_tokens"] == 32768
