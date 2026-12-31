@@ -1,6 +1,8 @@
 """Command-line interface.
 
 seqsentinel check DIR [--llm {plain,code_agent,hybrid}] [--model M] [--json]
+    LLM options (check and bench run): [--provider anthropic|openai-compat] [--base-url URL]
+    [--api-key-env VAR]. openai-compat with no --base-url = local Ollama (free).
 seqsentinel bench build OUT [--execute] [--n-per-template N] [--seed S] [--real-data DIR]
 seqsentinel bench run BENCH --system SYSTEM --out PRED.jsonl [--model M] [--split S] [--limit N]
 seqsentinel bench score BENCH PRED.jsonl [PRED2.jsonl ...] [--split S] [--tag T|!T]
@@ -19,13 +21,38 @@ from seqsentinel.checks.engine import run_rules
 from seqsentinel.models import CheckReport, Severity
 
 
-def _client_factory(model: str, effort: str):  # type: ignore[no-untyped-def]
+def _client_factory(a: argparse.Namespace):  # type: ignore[no-untyped-def]
+    """Build the LLM client chosen on the command line (Claude, or any OpenAI-compatible API)."""
+
     def make():  # type: ignore[no-untyped-def]
+        if a.provider == "openai-compat":
+            from seqsentinel.llm.openai_compat_client import OLLAMA_URL, OpenAICompatClient
+
+            model = a.model if a.model != DEFAULT_CLAUDE_MODEL else "qwen2.5-coder:7b"
+            return OpenAICompatClient(
+                model=model, base_url=a.base_url or OLLAMA_URL, api_key_env=a.api_key_env
+            )
         from seqsentinel.llm.anthropic_client import AnthropicClient
 
-        return AnthropicClient(model=model, effort=effort)
+        return AnthropicClient(model=a.model, effort=a.effort)
 
     return make
+
+
+DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
+
+
+def _add_llm_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--provider",
+        choices=["anthropic", "openai-compat"],
+        default="anthropic",
+        help="openai-compat = local Ollama (free) or any OpenAI-compatible endpoint",
+    )
+    p.add_argument("--model", default=DEFAULT_CLAUDE_MODEL)
+    p.add_argument("--effort", default="high", help="Claude only")
+    p.add_argument("--base-url", help="openai-compat endpoint (default: local Ollama)")
+    p.add_argument("--api-key-env", help="openai-compat: env var holding the key, if needed")
 
 
 def cmd_check(a: argparse.Namespace) -> int:
@@ -33,7 +60,7 @@ def cmd_check(a: argparse.Namespace) -> int:
     if a.llm:
         from seqsentinel.llm.reviewers import Reviewer
 
-        rep = Reviewer(_client_factory(a.model, a.effort)(), a.llm).review(bundle, str(a.dir))
+        rep = Reviewer(_client_factory(a)(), a.llm).review(bundle, str(a.dir))
     else:
         rep = CheckReport(analysis=str(a.dir), system="rules", findings=run_rules(bundle))
     if a.json:
@@ -83,7 +110,7 @@ def cmd_run(a: argparse.Namespace) -> int:
     from seqsentinel.bench.systems import make_system, run_system
 
     bench = Path(a.bench)
-    system = make_system(a.system, _client_factory(a.model, a.effort))
+    system = make_system(a.system, _client_factory(a))
     n = run_system(
         bench, system, Path(a.out), labels=load_labels(bench), split=a.split, limit=a.limit
     )
@@ -124,8 +151,7 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("check", help="check one analysis directory")
     c.add_argument("dir")
     c.add_argument("--llm", choices=["plain", "code_agent", "hybrid"])
-    c.add_argument("--model", default="claude-opus-5-5")
-    c.add_argument("--effort", default="high")
+    _add_llm_args(c)
     c.add_argument("--json", action="store_true")
     c.set_defaults(fn=cmd_check)
 
@@ -149,8 +175,7 @@ def main(argv: list[str] | None = None) -> int:
         "--system", required=True, choices=["rules", "llm-plain", "llm-code_agent", "llm-hybrid"]
     )
     br.add_argument("--out", required=True)
-    br.add_argument("--model", default="claude-opus-5-5")
-    br.add_argument("--effort", default="high")
+    _add_llm_args(br)
     br.add_argument("--split")
     br.add_argument("--limit", type=int)
     br.set_defaults(fn=cmd_run)

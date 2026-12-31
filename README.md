@@ -35,7 +35,32 @@ seqsentinel check path/to/analysis_dir            # rules + data checks, no API 
 seqsentinel check path/to/analysis_dir --llm hybrid   # Claude agent with data tools
 ```
 
-LLM modes need Anthropic credentials (`ant auth login`, or set `ANTHROPIC_API_KEY`).
+By default, LLM modes use Claude and need Anthropic credentials (`ant auth login`, or set
+`ANTHROPIC_API_KEY`).
+
+### Free option: a local model with Ollama (no key, no cost)
+
+Any OpenAI-compatible endpoint works through `--provider openai-compat`. With no
+`--base-url`, that means [Ollama](https://ollama.com) on your own machine:
+
+```bash
+ollama pull qwen2.5-coder:7b
+```
+
+```bash
+seqsentinel check path/to/analysis_dir --llm hybrid --provider openai-compat --model qwen2.5-coder:7b
+```
+
+* Pick a model that supports tool calling. The tag above is an example: check Ollama's
+  library for current models.
+* A 7B model at 4-bit needs about 5–6 GB of RAM. It is slow on CPU, so start with
+  `--limit 5`.
+* Hosted endpoints work the same way: pass `--base-url` and
+  `--api-key-env VAR_NAME`, the name of the environment variable that holds the key.
+  The key itself never goes on the command line.
+* Results describe the model that ran (recorded per case in `served_models`). A small local
+  model is a different baseline from a frontier model, so don't compare them as if they
+  were the same system.
 
 ## Benchmark
 

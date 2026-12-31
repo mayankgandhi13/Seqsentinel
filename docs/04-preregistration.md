@@ -13,7 +13,7 @@ not influence prompts, tools, thresholds or the scoring rules below.
 | Development split | `dev` (template A). Prompt, tool and threshold work happens here only. |
 | Confirmatory split | `test` (template B, held out). Each system is run on it once per run seed. |
 | Systems | `rules`, `llm-plain`, `llm-code_agent`, `llm-hybrid`, plus the ablation `rules ∪ llm-plain` (union of predictions, no new calls) |
-| Model and settings | `claude-opus-5-5`, adaptive thinking, effort `high`, `max_turns=20`, same system prompt and taxonomy text for every LLM system (`seqsentinel/llm/reviewers.py` at the freeze commit) |
+| Model and settings | **To decide before the freeze.** Option 1 (paid): `claude-opus-5-5`, adaptive thinking, effort `high`. Option 2 (free): a local open-weight model through `--provider openai-compat` (Ollama), recorded by exact tag and quantization, temperature 0. Either way: `max_turns=20`, the same system prompt and taxonomy text for every LLM system (`seqsentinel/llm/reviewers.py` at the freeze commit). Claims are about the named model only. The hypothesis thresholds below stay as written whichever model is chosen: a smaller model failing them is a valid result, not a reason to lower them. |
 | Runs | 3 runs per LLM system on the test split (to estimate run-to-run variance) |
 | Primary alarm threshold | finding confidence ≥ 0.5, severity ≥ warning (also reported: confidence ≥ 0) |
 | Cost cap | stop and report if total API spend exceeds the amount agreed before the run |
