@@ -1,0 +1,49 @@
+{
+ "analysis": "case_0138",
+ "mode": "code_agent",
+ "turns": [
+  {
+   "role": "user",
+   "text": "Review the analysis in this directory. Start with list_files. You can read code and documentation."
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "name": "list_files",
+     "input": {}
+    }
+   ],
+   "stop_reason": "tool_calls",
+   "input_tokens": 1120,
+   "output_tokens": 25
+  },
+  {
+   "role": "tool",
+   "content": "{\"code\": [\"de_analysis.py\"], \"docs\": [\"README.md\"], \"data\": [\"data/expression_counts.tsv\", \"data/samples.csv\"]}",
+   "is_error": false
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "name": "read_file",
+     "input": {
+      "path": "README.md",
+      "start_line": 1
+     }
+    }
+   ],
+   "stop_reason": "tool_calls",
+   "input_tokens": 1195,
+   "output_tokens": 118
+  },
+  {
+   "role": "tool",
+   "content": "    1  # Differential expression: treated (B) vs control (A)\n    2  \n    3  Goal: identify genes differentially expressed in treated (condition B) relative to\n    4  control (condition A) samples, controlling the false discovery rate at 5%. Positive\n    5  log2 fold changes mean higher expression in treated samples.\n    6  \n    7  Input: gene-level raw read counts and a sample sheet with condition, donor, sex and sequencing batch.\n    8  Batches are balanced across conditions.\n    9  \n   10  Design: independent samples, one per donor.",
+   "is_error": false
+  }
+ ]
+}

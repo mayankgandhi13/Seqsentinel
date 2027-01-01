@@ -1,0 +1,49 @@
+{
+ "analysis": "case_0129",
+ "mode": "plain",
+ "turns": [
+  {
+   "role": "user",
+   "text": "Review this analysis.\n\n## README.md\n# Differential expression: treated (A) vs control (B)\n\nGoal: identify genes differentially expressed in treated (condition A) relative to\ncontrol (condition B) samples, controlling the false discovery rate at 5%. Positive\nlog2 fold changes mean higher expression in treated samples.\n\nInput: gene-level raw read counts and a sample sheet with condition, donor, sex and sequencing batch.\nBatches are balanced across conditions.\n\nDesign: independent samples, one per donor.\n\n\n## de_analysis.py\n    1  # Bulk RNA-seq DE analysis\n    2  import os\n    3  \n    4  import pandas as pd\n    5  from pydeseq2.dds import DeseqDataSet\n    6  from pydeseq2.ds import DeseqStats\n    7  \n    8  DATA_DIR = \"data\"\n    9  \n   10  \n   11  def load_matrix(path):\n   12      return pd.read_csv(path, sep=\"\\t\", index_col=0)\n   13  \n   14  \n   15  def run_de(cts, coldata, alpha=0.05):\n   16      model = DeseqDataSet(counts=cts, metadata=coldata, design=\"~condition\", quiet=True)\n   17      model.deseq2()\n   18      tester = DeseqStats(model, contrast=[\"condition\", \"A\", \"B\"], alpha=alpha, quiet=True)\n   19      tester.summary()\n   20      return tester.results_df\n   21  \n   22  \n   23  def main():\n   24      expr = load_matrix(os.path.join(DATA_DIR, \"expression_counts.tsv\"))  # samples x genes\n   25      samples = pd.read_csv(os.path.join(DATA_DIR, \"samples.csv\")).set_index(\"sample_id\")\n   26      samples = samples.reindex(expr.index)\n   27      keep = (expr >= 5).sum(axis=0) >= 3\n   28      expr = expr.loc[:, keep]\n   29      table = run_de(expr, samples)\n   30  \n   31      # normalized values from the core facility, used only for visualization\n   32      vis = load_matrix(os.path.join(DATA_DIR, \"normalized_expression.tsv\"))\n   33      vis.loc[:, vis.var(axis=0).sort_values().index[-50:]].to_csv(\"heatmap_input.csv\")\n   34  \n   35      os.makedirs(\"outputs\", exist_ok=True)\n   36      table.to_csv(\"outputs/de_results.csv\")\n   37      hits = table.query(\"padj < 0.05\").sort_values(\"log2FoldChange\")\n   38      with open(\"outputs/significant_genes.txt\", \"w\") as fh:\n   39          fh.write(\"\\n\".join(hits.index) + \"\\n\")\n   40  \n   41  \n   42  if __name__ == \"__main__\":\n   43      main()\n\nData files present (contents not shown): data/expression_counts.tsv, data/normalized_expression.tsv, data/samples.csv"
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "name": "submit_findings",
+     "input": {
+      "findings": [
+       {
+        "error_type": "batch_confounded_or_unmodeled",
+        "suggested_fix": "Include sequencing batch (and sex, if appropriate) in the DESeq2 design formula, e.g., design='~batch + condition' or design='~batch + sex + condition'.",
+        "locations": [
+         {
+          "entity": "DeseqDataSet",
+          "file": "de_analysis.py",
+          "line": 16
+         }
+        ],
+        "evidence": [
+         "README.md mentions: 'Input: gene-level raw read counts and a sample sheet with condition, donor, sex and sequencing batch. Batches are balanced across conditions.'",
+         "de_analysis.py line 16: model = DeseqDataSet(counts=cts, metadata=coldata, design='~condition', quiet=True)"
+        ],
+        "confidence": 0.85,
+        "message": "The sample metadata contains known technical (sequencing batch) and biological (sex) covariates, but the DESeq2 design model only includes condition (~condition). Omitting known batch variables from the design formula leaves batch-to-batch technical variance in the residuals, which reduces statistical power and can impact differential expression results.",
+        "severity": "warning"
+       }
+      ]
+     }
+    }
+   ],
+   "stop_reason": "tool_calls",
+   "input_tokens": 1771,
+   "output_tokens": 5644
+  },
+  {
+   "role": "tool",
+   "content": "received",
+   "is_error": false
+  }
+ ]
+}
