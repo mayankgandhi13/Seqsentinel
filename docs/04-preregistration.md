@@ -178,4 +178,15 @@ test case.
 
 ## Amendments
 
-*(none yet)*
+### 2027-01-01: the runner stops on repeated API errors
+
+* **Change.** `scripts/run_test_split.sh` now stops (exit code 3) when the two most recent
+  records of a run are both API errors, and refuses to continue a run that ends that way.
+* **Reason.** Infrastructure safety. A systematic failure, such as a revoked key or a
+  withdrawn model, would otherwise record every remaining case as an error within minutes,
+  and 4.5 counts those as "no findings".
+* **When.** After day 1 of the test runs (plain run 1 complete; code_agent run 1 at 65 of 92
+  cases). Day 1 had no API errors. Only integrity figures had been looked at: errors, parse
+  notes, request counts and model names. No detection result had been looked at.
+* **What does not change.** The model, settings, prompts, tools, scoring and decision rules.
+  A case recorded as an API error still counts as "no findings" (4.5).
