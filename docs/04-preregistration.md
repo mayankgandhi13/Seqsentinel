@@ -1,9 +1,9 @@
-# 4. Pre-registration: LLM baselines on the bulk DE slice (DRAFT)
+# 4. Pre-registration: LLM baselines on the bulk DE slice
 
-**Status: DRAFT, not frozen.** Freeze this file by committing it unchanged *before* the first
-LLM run on the test split. Record that commit hash in `results/`. After the freeze, any
-change is a dated amendment at the bottom, with the reason. Results on the test split must
-not influence prompts, tools, thresholds or the scoring rules below.
+**Status: FROZEN on 2027-01-01 (UTC), before the first LLM run on the test split.** The
+freeze commit's hash is recorded in `results/preregistration_freeze.md`. After the freeze,
+any change is a dated amendment at the bottom, with the reason. Results on the test split
+must not influence prompts, tools, thresholds or the scoring rules below.
 
 ## 4.1 What is fixed
 
@@ -11,15 +11,15 @@ not influence prompts, tools, thresholds or the scoring rules below.
 |---|---|
 | Benchmark | `benchmarks/bulk_de_v3`, built with `python scripts/fetch_real_data.py` then `seqsentinel bench build benchmarks/bulk_de_v3 --execute --seed 0 --real-data data/real` (code at the freeze commit; pasilla files checked by sha256) |
 | Development split | `dev` (template A). Prompt, tool and threshold work happens here only. |
-| Confirmatory split | `test` (template B, held out). Each system is run on it once per run seed. |
+| Confirmatory split | `test` (template B, held out). Each LLM system runs on it 3 times (see Runs); rules run once. |
 | Systems | `rules`, `llm-plain`, `llm-code_agent`, `llm-hybrid`, plus the ablation `rules ∪ llm-plain` (union of predictions, no new calls) |
 | Model | `gemini-3.5-flash-lite` (Google), through the Gemini API's OpenAI-compatible endpoint (`--provider openai-compat --base-url https://generativelanguage.googleapis.com/v1beta/openai`), on the free tier: billing is not enabled on the Google project. A hosted model can change behind its name, so the model name the API reports is stored for every case (`served_models`) and the run dates are reported. |
 | Settings | Temperature 1.0 and `reasoning_effort=high`. Google recommends temperature 1.0 for Gemini 3 models and warns that lower values can cause looping, and without `reasoning_effort` this model does no thinking at all. `max_tokens=32768` per request (thinking included), `max_turns=20` (at most 20 model responses per case; the tool results sent before the 20th carry a note asking for `submit_findings`), at most 12 requests per minute (`--rpm 12`). Every LLM system gets the same system prompt and taxonomy text (`seqsentinel/llm/reviewers.py` at the freeze commit). |
 | Claims | About this model with these settings only. The hypothesis thresholds below stay as written: a small model failing them is a valid result, not a reason to lower them. |
-| Runs | 3 runs per LLM system on the test split, one prediction file each (`results/test_gemini-3.5-flash-lite_<system>_run<k>.jsonl`). Order: run 1 of plain, code_agent and hybrid; then run 2; then run 3. The free tier allows 500 requests a day, so a run can take several days (4.5 covers quota stops). |
+| Runs | 3 runs per LLM system on the test split, one prediction file each (`results/test_gemini-3.5-flash-lite_<system>_run<k>.jsonl`). Order: run 1 of plain, code_agent and hybrid; then run 2; then run 3. `scripts/run_test_split.sh` runs them in this order with the settings above and can be rerun after a quota stop. The free tier allows 500 requests a day, so a run can take several days (4.5 covers quota stops). |
 | Primary alarm threshold | finding confidence ≥ 0.5, severity ≥ warning (also reported: confidence ≥ 0) |
 | Cost cap | $0: free tier only. If the free tier stops being available, stop and report. Continuing on a paid tier would need a dated amendment. |
-| Transcripts | The conversation of every LLM case (model text, tool calls, tool results) is saved for error analysis. Transcripts are not used for scoring. |
+| Transcripts | The conversation of every LLM case (model text, tool calls, tool results) is saved for error analysis, under `results/transcripts/test_gemini-3.5-flash-lite_<system>_run<k>/`. Transcripts are not used for scoring. |
 
 ## 4.2 Metrics
 
@@ -75,6 +75,8 @@ seqsentinel bench analyze benchmarks/bulk_de_v3 --rules results/rules_v3.jsonl \
   --split test --out results/test_analysis.md
 ```
 
+`Pk`, `Ck` and `Hk` are the run files named in 4.1.
+
 * **Population.** Detection claims (H1, H2, H3, H5, H6) are decided on the consequential
   subset (4.2) plus all clean controls. All positives are reported as a secondary analysis.
   H4 uses the clean controls.
@@ -128,10 +130,11 @@ take a larger benchmark: for a ≤ 0.10 false-alarm bound, at least 35 controls 
   case and resumes at it once the limit resets. This is not a failure.
 * A conversation that ends without a `submit_findings` call (including output cut off at
   `max_tokens`) counts as "no findings" and is reported.
-* Harmless shape slips in findings are repaired: location fields at the top of a finding or
-  locations written as text are moved into `locations`, and unknown keys are dropped. A
-  finding that still does not validate is dropped. Repairs and drops are counted and
-  reported.
+* Harmless shape slips in findings are repaired: location fields at the top of a finding,
+  locations written as text and location objects placed in `evidence` are moved into
+  `locations`; other non-text evidence is turned into text; unknown keys are dropped; a
+  list-valued `suggested_fix` is joined; severity and error type are lower-cased. A finding
+  that still does not validate is dropped. Repairs and drops are counted and reported.
 * Before the analysis, every run must contain every test case (`bench analyze` reports
   missing case-runs).
 * No case is removed after seeing system outputs.
@@ -149,8 +152,9 @@ test case.
 * **Dev pass 1** (temperature 0, no thinking): hybrid 25 cases, plain 25, code_agent 10
   (`results/dev_gemini-3.5-flash-lite_{hybrid,plain,code_agent}.jsonl`; notes in
   `results/dev_gemini_notes.md`).
-* **Changes made after seeing dev output.** All are engineering; no prompt, tool or
-  threshold text changed:
+* **Changes made after seeing dev output.** All are engineering. No system prompt, tool
+  definition, taxonomy text or threshold changed; the only new text the model can see is the
+  last-turn note below:
   * the findings parser repairs shape slips instead of dropping findings (one control lost
     its findings to a misplaced `file` key, and one plain finding was lost to a location
     written as text);
