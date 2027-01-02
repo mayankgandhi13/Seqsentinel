@@ -101,6 +101,11 @@ On simulated controls the rates are 0 of 20 at confidence ≥ 0.5 and 3 of 20 at
      is not pydeseq2.
    * The simulated unmodelled-batch twin lacks a batch effect. Real `batch_term_dropped`
      cases now provide the fixed twin.
+6. **Labels depend a little on the DESeq2 implementation** (`results/r_label_sensitivity.md`).
+   Executed with R DESeq2 instead of pydeseq2, 151 of 158 labels stay the same. The 7 that
+   change are normalized-count bugs; 5 of them are log2-CPM inputs on which R stops with an
+   error. On the test split's consequential subset, the rules' recall goes from 47/70 to
+   44/67.
 
 ## Full score tables
 

@@ -190,3 +190,16 @@ test case.
   notes, request counts and model names. No detection result had been looked at.
 * **What does not change.** The model, settings, prompts, tools, scoring and decision rules.
   A case recorded as an API error still counts as "no findings" (4.5).
+
+### 2027-01-02: added a sensitivity analysis with labels recomputed in R DESeq2
+
+* **Addition.** Every case is executed again with R DESeq2 1.42.0 in place of pydeseq2, and
+  the consequence criteria of 4.2 are applied to the new effects
+  (`scripts/r_label_sensitivity.py`). The recall tables and hypotheses will also be reported
+  on the consequential subset that these R labels define.
+* **Reason.** The cross-check of pydeseq2 against R (`results/r_crosscheck.md`) found 6
+  labels that rest on a single criterion close to its cut-off.
+* **What does not change.** The primary population remains the consequential subset defined
+  by the pydeseq2 labels (4.2). The R-based population is secondary and exploratory.
+* **When.** Decided on 2027-01-02, before any LLM detection result on the test split had been
+  read. The R labels come from the benchmark files alone; no predictions are involved.

@@ -11,11 +11,12 @@ silent and to measure how much it changes the results.
 
 Status: research prototype (v0.4). First end-to-end slice: bulk RNA-seq DE, 6 error types,
 184 planted-bug cases. 148 are simulated (known truth) and 36 are built on real data
-(pasilla). Results are in [`results/slice_v3_rules.md`](results/slice_v3_rules.md). The DESeq2
-pipeline (pydeseq2) is cross-checked against R DESeq2 in
-[`results/r_crosscheck.md`](results/r_crosscheck.md). LLM baselines are pre-registered in
-[`docs/04-preregistration.md`](docs/04-preregistration.md), frozen on 2027-01-01; the test-split
-runs are in progress.
+(pasilla). Results are in [`results/slice_v3_rules.md`](results/slice_v3_rules.md).
+The DESeq2 pipeline (pydeseq2) is cross-checked against R DESeq2 in
+[`results/r_crosscheck.md`](results/r_crosscheck.md); how much the labels depend on that
+choice is in [`results/r_label_sensitivity.md`](results/r_label_sensitivity.md).
+LLM baselines are pre-registered in [`docs/04-preregistration.md`](docs/04-preregistration.md),
+frozen on 2027-01-01; the test-split runs are in progress.
 See `docs/` for the literature review, scope and design, and `results/` for numbers.
 **Start with the figures in [`docs/figures/`](docs/figures/README.md)**: a mind map, a flow
 diagram of how it works, and plots of the first benchmark run.
@@ -117,7 +118,8 @@ docs/                     01 literature & gap · 02 scope/taxonomy/injection · 
                           04 pre-registration (frozen)
 scripts/                  fetch_real_data.py · run_test_split.sh · make_figures.py
                           depth_experiment.py · null_calibration.py · real_null_check.py
-                          r_deseq2_crosscheck.py (+ deseq2_r.R; needs R with DESeq2)
+                          r_deseq2_crosscheck.py · r_label_sensitivity.py
+                          (both use deseq2_r.R and need R with DESeq2)
 ```
 
 ## Development

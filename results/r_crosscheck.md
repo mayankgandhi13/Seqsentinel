@@ -138,13 +138,12 @@ earlier numbers in docs/01 §1.5.
 
 * Only one version of each tool was tested, with default settings: Wald test, no fold-change
   shrinkage. The benchmark uses no shrinkage.
-* **Only clean analyses were compared.** The consequence labels of the planted bugs were
-  computed with pydeseq2 alone and were not re-run with R.
-  * 6 labels hang on a single pre-registered criterion that sits close to its cut-off:
-    Jaccard within 0.025 of 0.8 (5 cases), or a recall drop within 0.02 of 0.10 (1 case).
-  * On clean analyses the tools' significant sets differ by 1–7% (pasilla) and their recall
-    by up to 0.013 (simulated). These 6 labels could therefore change under R.
+* **Only clean analyses were compared here.** The planted bugs were re-run with R
+  separately, in `results/r_label_sensitivity.md`: 151 of 158 labels stay the same.
+  * Before that run, 6 labels looked fragile. Each hangs on a single pre-registered
+    criterion close to its cut-off: Jaccard within 0.025 of 0.8 (5 cases), or a recall drop
+    within 0.02 of 0.10 (1 case).
   * The 6 are case_0021, case_0037, case_0041, case_0060, case_0076 and case_0096: 5 batch
-    cases and 1 rounded-CPM case. Three are in the test split: case_0021 (not
-    consequential), case_0037 and case_0060 (both consequential).
+    cases and 1 rounded-CPM case. All 6 keep their label under R.
+  * The 7 labels that do change are all normalized-count bugs (see that note).
 * Pasilla is one small dataset (7 samples), and its 6 seeds share samples.
