@@ -1,0 +1,9 @@
+check,tool,n_null,p<0.05,p<0.01,p<0.003,p<0.001,high_expr_p<0.001,padj<0.05
+"simulated null, depth 1",pydeseq2,14785,1.03,1.08,1.29,1.83,3.04,
+"simulated null, depth 1",R,14785,1.04,1.09,1.29,1.83,3.04,
+"simulated null, depth 10",pydeseq2,14919,1.25,1.71,1.94,2.68,2.41,
+"simulated null, depth 10",R,14919,1.26,1.75,2.03,2.75,2.82,
+pasilla null S01+S03 vs rest,pydeseq2,11886,0.06,0.01,0.0,0.0,0.0,0.0
+pasilla null S01+S03 vs rest,R,11886,0.06,0.01,0.0,0.0,0.0,0.0
+pasilla null S01+S04 vs rest,pydeseq2,11886,0.59,1.08,1.65,2.69,4.54,6.0
+pasilla null S01+S04 vs rest,R,11886,0.54,1.03,1.6,2.36,4.54,22.0

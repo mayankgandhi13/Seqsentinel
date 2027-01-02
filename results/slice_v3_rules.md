@@ -88,13 +88,19 @@ On simulated controls the rates are 0 of 20 at confidence ≥ 0.5 and 3 of 20 at
 3. **`identifier_corruption` cannot be injected into pasilla** as built. Its genes are
    FlyBase IDs (`FBgn…`), which no spreadsheet turns into dates. Testing this type on real
    data needs a dataset with gene symbols.
-4. **pydeseq2 has not been cross-checked against R DESeq2 on pasilla.** The full-data clean
-   analysis calls 1,551 genes at padj < 0.05 with `~batch + condition`. This number has not
-   been compared with R's result on the same input. That comparison is also the cheapest
-   test of the open FDR-calibration question (docs/01 §1.5).
-5. Problems carried over from v2 are unchanged: D-GRP-001's test results are not fully
-   blind, the simulated pipeline's FDR is above nominal, and the simulated unmodelled-batch
-   twin lacks a batch effect. Real `batch_term_dropped` cases now provide the fixed twin.
+4. **pydeseq2 agrees with R DESeq2 on pasilla** (`results/r_crosscheck.md`).
+   * On the 6 real clean controls, the significant-gene sets of the two tools overlap at
+     Jaccard 0.93–0.99, and fold changes correlate at r ≥ 0.9999.
+   * The full-data clean analysis (AR0) calls 1,115 genes at padj < 0.05 with
+     `~batch + condition` in pydeseq2, and 1,086 in R.
+   * *Correction:* an earlier version of this caveat gave 1,551 genes for the full data.
+     1,551 is AR1, with S01 left out.
+5. Problems carried over from v2 are unchanged:
+   * D-GRP-001's test results are not fully blind.
+   * The simulated pipeline's FDR is above nominal. R DESeq2 gives the same FDR, so the cause
+     is not pydeseq2.
+   * The simulated unmodelled-batch twin lacks a batch effect. Real `batch_term_dropped`
+     cases now provide the fixed twin.
 
 ## Full score tables
 
